@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Iron &amp; Interval</title>
+<!-- V4.0 (16 Dec 2026): programme & week picker, Forge, Anywhere -->
 <meta name="theme-color" content="#A9552A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -606,6 +607,7 @@ svg.line{display:block;width:100%;height:auto}
         <p class="note" id="weekNote" style="margin:6px 0 0"></p>
       </div>
       <div class="weeknav" id="weekNav"></div>
+      <div id="weekProg"></div>
       <div class="weekgrid" id="weekGrid"></div>
       <div id="weekHold"></div>
       <div class="banner plain" id="weekVol"></div>
@@ -615,10 +617,11 @@ svg.line{display:block;width:100%;height:auto}
   <!-- ===================== PLAN ===================== -->
   <section class="view" id="v-plan">
     <div class="pad gap">
+      <div class="segbar" id="planPick" style="grid-template-columns:repeat(3,1fr)"></div>
       <div>
-        <span class="eyebrow">Twenty weeks</span>
-        <h2 class="sec">The arc</h2>
-        <p class="note" style="margin:6px 0 0">Four blocks. Each ends in a deload or a test. Lifting rep ranges descend from fives to singles as the running gets sharper — the two never peak against each other.</p>
+        <span class="eyebrow" id="planEyebrow">Twenty weeks</span>
+        <h2 class="sec" id="planTitle">The arc</h2>
+        <p class="note" id="planIntro" style="margin:6px 0 0"></p>
       </div>
       <div class="blocks" id="blockList"></div>
 
@@ -724,9 +727,22 @@ svg.line{display:block;width:100%;height:auto}
         <p class="note" style="margin:6px 0 0">Every prescribed load and pace in this app is computed from these six numbers. Update the lift estimates after each test week.</p>
       </div>
 
+      <div class="card" style="padding:14px 16px" id="progCard">
+        <h3 class="sub" style="margin-bottom:8px">Programme &amp; week</h3>
+        <div class="banner plain" id="pgNow" style="font-size:12.5px;margin-bottom:12px"></div>
+        <div class="field"><label for="pgSel">Programme</label><select id="pgSel"></select></div>
+        <p class="tiny" id="pgDesc" style="margin:7px 0 0"></p>
+        <div class="field" style="margin-top:11px"><label for="pgWeek">Week</label><select id="pgWeek"></select></div>
+        <div class="field" style="margin-top:11px"><label for="pgFrom">Starting</label><select id="pgFrom"></select></div>
+        <div class="banner iron" id="pgPreview" style="font-size:12.5px;margin-top:12px"></div>
+        <button class="bigbtn" id="pgGo" style="margin-top:10px;min-height:50px">Switch</button>
+        <div id="pgList" style="margin-top:14px"></div>
+      </div>
+
       <div class="card" style="padding:14px 16px">
         <h3 class="sub" style="margin-bottom:11px">Programme start</h3>
-        <div class="field"><label for="startIn">Week 1, Monday</label><input id="startIn" type="date"></div>
+        <div class="field"><label for="startIn">Iron &amp; Interval week 1, Monday</label><input id="startIn" type="date"></div>
+        <p class="tiny" style="margin:8px 0 0">Where the whole timeline begins. To jump to another week or programme, use the card above instead.</p>
       </div>
 
       <div class="card" style="padding:14px 16px">
@@ -883,7 +899,7 @@ let dirty=null;
    2.  MATHS  —  plates, e1RM, VDOT, paces, calories
    ============================================================ */
 const PLATES=[25,20,15,10,5,2.5,1.25];     /* every size the picker offers */
-const PEAK_GAIN=1.16;                      /* week 20 target = e1RM x this */
+let PEAK_GAIN=1.16;                        /* programme's last-week target = e1RM x this (per programme since V4.0) */
 
 /* An e1RM is an ESTIMATE, not a weight you load on a bar. roundLoad() snaps to
    something you can physically build, which is right for a prescribed set and
@@ -992,7 +1008,7 @@ function hrBand(name){ const z=HRZ.find(x=>x[0]===name); return z?hr(z[1])+"\u20
    would need 1.36 m, which is a lunge, not a run. */
 const CADENCE=["158\u2013162 spm","162\u2013166 spm","166\u2013170 spm","168\u2013172 spm"];
 function cadenceTarget(w){
-  const bi=BLOCKS.indexOf(blockFor(Math.min(Math.max(w||1,1),20)));
+  const bi=BLOCKS.indexOf(blockFor(Math.min(Math.max(w||1,1),NW)));
   return CADENCE[Math.max(0,Math.min(3,bi))];
 }
 
@@ -1013,7 +1029,6 @@ function currentVdot(){
   const best=METRICS.tt.slice().sort((a,b)=>a.d<b.d?1:-1)[0];   // most recent
   return vdotFrom(best.dist,best.sec);
 }
-function goalPaceSec(){ return 300; }   // 5:00/km = 50:00 flat
 
 /* --- nutrition --- */
 function nutrition(){
@@ -1035,7 +1050,7 @@ function nutrition(){
    strength earned in the one before it, so the loads actually climb across the
    twenty weeks instead of orbiting a static max. Week 20's target is e1RM × 1.16
    — for your bench that is 108 kg, past the 107 your old 100 × 2 was worth.     */
-const WAVE={
+const WAVE_II={
   /* Week 1 is an AMRAP, not a set of 5 — the rep count is the measurement, so it
      cannot be prescribed. 80% is chosen to land the set around 6–8 reps, where the
      1RM estimate is most accurate; below ~5 or above ~10 the estimate degrades. */
@@ -1061,7 +1076,7 @@ const WAVE={
   20:{r:1,g:1.16,p:1.00,rpe:"10", bs:0,br:0,bp:0,test:true,label:"Test"}
 };
 
-const BLOCKS=[
+const BLOCKS_II=[
   {n:"Reclaim",  w:[1,6],  spine:"gym",
    lift:"Fives at RPE 7 climbing to 8.5. Volume first — this is the block that buys back the bench you had. Accessories: dumbbell and cable work, learning the movements.",
    run:"Aerobic base, hill sprints and the first threshold work. No sessions that hurt."},
@@ -1081,7 +1096,7 @@ const BLOCKS=[
    non-negotiable for strength. All the time is saved on the accessories, which run
    as supersets of non-competing muscles: set A, 30 s, set B, 60 s, repeat.
    Fourth element is the superset group; entries sharing a letter are paired.      */
-const GYM={
+const GYM_II={
   push:{title:"Chest & Triceps", key:"bench", keyName:"Bench Press", mins:45,
     cue:"Feet planted, shoulder blades pinned, bar to the same spot on your sternum every rep.",
     acc:[
@@ -1179,8 +1194,8 @@ const GYM={
 /* Accessories rotate every block — same movement patterns, different exercises. The
    main lifts never change, because those are the ones you must progress. */
 function accFor(g,w){
-  const bi=BLOCKS.indexOf(blockFor(Math.min(Math.max(w,1),20)));
-  return g.acc[Math.max(0,Math.min(3,bi))];
+  const bi=BLOCKS.indexOf(blockFor(Math.min(Math.max(w,1),NW)));
+  return g.acc[Math.max(0,Math.min(g.acc.length-1,bi))];
 }
 /* Trim to whole supersets so a deload never orphans half a pair. */
 function trimAcc(acc,max){
@@ -1195,7 +1210,7 @@ function trimAcc(acc,max){
 }
 
 /* --- run sessions, week by week --- */
-const RUN={
+const RUN_II={
   speed:{
     1:["hill","15 min easy, then 6 × 10 s hill sprints","Find a 5–7% grade. Walk down between reps — around 90 s. First rep at 90%, not 100%."],
     2:["hill","20 min easy, then 6 × 10 s hill sprints","Full recovery. These are neuromuscular, not conditioning."],
@@ -1263,6 +1278,410 @@ const RUN={
     20:["tt","10 km TIME TRIAL — the one that counts","Even splits. Do not go out faster than 4:55/km for the first 2 km."]
   }
 };
+
+
+/* ============================================================
+   3b. MORE PROGRAMMES (Dec 2026, V4.0)
+   Three programmes now share the app, the week shape and every screen:
+     ii   Iron & Interval: the 20-week original (everything above)
+     ii2  Forge: the harder 16-week follow-up
+     bw   Anywhere: 6 weeks of bodyweight + one 10 kg kettlebell, for gym closures
+   Setup → Programme & week puts a programme on a run of Mondays:
+   S.timeline = [{from:"YYYY-MM-DD" (a Monday), prog, week}]. The base
+   segment is always Iron & Interval week 1 from S.start, so history logged
+   before a switch keeps the week numbers it had.
+   ctx(ds) swaps WAVE/BLOCKS/GYM/RUN/NW to the programme running on that day.
+   ============================================================ */
+
+/* ---------------- FORGE: the follow-up, 16 weeks ----------------
+   Same week shape and the same four lifts. Harder in three ways: four backoff
+   sets instead of two or three, a second heavy compound after every main lift,
+   and jumps or throws between warm-up sets. Runs get harder, not longer. */
+const WAVE_II2={
+  1 :{r:5,g:1.00,p:.780,rpe:"7",  bs:4,br:5,bp:.90},
+  2 :{r:5,g:1.00,p:.800,rpe:"7.5",bs:4,br:5,bp:.90},
+  3 :{r:5,g:1.00,p:.820,rpe:"8.5",bs:4,br:5,bp:.90},
+  4 :{r:5,g:1.00,p:.680,rpe:"5",  bs:2,br:5,bp:.85,deload:true},
+  5 :{r:3,g:1.03,p:.845,rpe:"7.5",bs:4,br:4,bp:.90},
+  6 :{r:3,g:1.03,p:.860,rpe:"8",  bs:4,br:4,bp:.90},
+  7 :{r:3,g:1.03,p:.875,rpe:"8.5",bs:4,br:4,bp:.90},
+  8 :{r:3,g:1.03,p:.700,rpe:"5",  bs:2,br:4,bp:.85,deload:true},
+  9 :{r:2,g:1.06,p:.880,rpe:"8",  bs:3,br:3,bp:.90},
+  10:{r:2,g:1.06,p:.895,rpe:"8.5",bs:3,br:3,bp:.90},
+  11:{r:1,g:1.06,p:.920,rpe:"8.5",bs:3,br:3,bp:.88},
+  12:{r:3,g:1.06,p:.720,rpe:"5",  bs:2,br:3,bp:.85,deload:true},
+  13:{r:2,g:1.09,p:.880,rpe:"8",  bs:3,br:2,bp:.90},
+  14:{r:1,g:1.09,p:.920,rpe:"8.5",bs:2,br:2,bp:.90},
+  15:{r:1,g:1.09,p:.870,rpe:"7",  bs:2,br:2,bp:.90},
+  16:{r:1,g:1.09,p:1.00,rpe:"10", bs:0,br:0,bp:0,test:true,label:"Test"}
+};
+const BLOCKS_II2=[
+  {n:"Accumulate",w:[1,4],spine:"gym",
+   lift:"Fives at RPE 7 to 8.5 with four backoff sets: about a third more heavy work per lift than programme one. A second heavy lift follows every main lift (paused bench, weighted pull-ups, RDLs, push press), and jumps or throws go between warm-up sets.",
+   run:"Straight into 1000 m VO₂max reps, 25-minute threshold and 10 km runs that finish at goal pace. The base is already built."},
+  {n:"Strength",w:[5,8],spine:"gym",
+   lift:"Triples at 85 to 88% of a max that now assumes 3% more strength. Close-grip bench, paused squats and chin-ups as the second lift. Re-set your maxes at the week 8 deload.",
+   run:"1200 m reps and a 30-minute threshold. Week 8's Saturday is a 5 km time trial that re-sets every pace and your goal pace."},
+  {n:"Intensify",w:[9,12],spine:"run",
+   lift:"Doubles, then the first heavy single in week 11. The heaviest push presses and pull-ups of the programme.",
+   run:"Race-pace 2 km reps and a 35-minute threshold: the hardest running block you have done."},
+  {n:"Peak",w:[13,16],spine:"run",
+   lift:"Doubles, singles, an easy opener week, then test week 16. Accessories drop to two short supersets.",
+   run:"3 km reps at goal pace, then taper. Week 16 ends with the 10 km."}
+];
+const II2_CUE={
+  push:"Feet planted, shoulder blades pinned, same touch point every rep. Backoffs are where this programme earns its strength: keep every one crisp.",
+  pull:"Bar over midfoot, lats on before the pull. Four backoff sets: reset fully between every rep.",
+  legs:"Below parallel, brace before you unrack. If the last backoff grinds, the next week's top set stays put.",
+  shoulders:"Standing, glutes tight, head through at lockout. The push press comes after, so leave nothing sloppy here."
+};
+/* Fifth element "H" marks the second heavy lift: straight sets, 2 min rest. */
+const GYM_II2={
+  push:{title:"Chest & Triceps", key:"bench", keyName:"Bench Press", mins:45, cue:II2_CUE.push,
+    primer:["Plyometric Push-up","3 × 3","Hands leave the floor. Do them between your bench warm-up sets, not as extra time. Fast reps only."],
+    acc:[
+    [ ["Paused Bench Press","3 × 4","Two-second dead stop on the chest at about 85% of today's top set. Rest 2 min. Strength out of the bottom, not more chest size.","","H"],
+      ["Weighted Dip","3 × 6–8","Lean forward slightly. Add weight once you clear 8.","A"],
+      ["Face Pull","3 × 15","Shoulder insurance: you now press heavy twice a week.","A"],
+      ["Rope Pushdown","2 × 10–12","Your only isolation triceps work this week.","B"],
+      ["Cable Fly","2 × 12–15","Light, slow stretch. Definition work, not size.","B"] ],
+    [ ["Close-Grip Bench","3 × 5","Hands shoulder-width, about 80% of today's top set. Rest 2 min.","","H"],
+      ["Weighted Dip","3 × 5–6","Heavier than block 1.","A"],
+      ["Face Pull","3 × 15","","A"],
+      ["Overhead Rope Extension","2 × 10–12","Full stretch behind the head.","B"],
+      ["Low-to-High Cable Fly","2 × 12–15","Upper chest. Hands meet at chin height.","B"] ],
+    [ ["Spoto Press","3 × 3","Stop the bar two centimetres above your chest, hold one second, press. About 85% of today's top set. Rest 2 min.","","H"],
+      ["Weighted Dip","3 × 4–6","Heaviest dips of the programme.","A"],
+      ["Face Pull","3 × 15","","A"],
+      ["EZ-Bar Skullcrusher","2 × 8–10","Stop if the elbows ache.","B"],
+      ["Cable Fly","2 × 12–15","","B"] ],
+    [ ["Paused Bench Press","2 × 3","Lighter: about 80% of the top set. Crisp, not grinding.","","H"],
+      ["Machine Chest Press","2 × 8–10","Low-fatigue volume while you peak.","A"],
+      ["Face Pull","2 × 15","","A"],
+      ["Rope Pushdown","2 × 12","","B"],
+      ["Cable Fly","2 × 12–15","","B"] ]
+    ]},
+  pull:{title:"Back, Lats & Biceps", key:"dead", keyName:"Deadlift", mins:45, cue:II2_CUE.pull,
+    primer:["Kettlebell Swing","3 × 8","Heavy bell, violent hip snap. Between your deadlift warm-up sets."],
+    acc:[
+    [ ["Weighted Pull-up","4 × 5","Full hang to chin over the bar. The heaviest load you can move for clean fives. Rest 2 min.","","H"],
+      ["Pendlay Row","3 × 6","Dead stop on the floor every rep.","A"],
+      ["Barbell Curl","3 × 6–8","Heavier and stricter than programme one.","A"],
+      ["Back Extension","2 × 10–12","Glutes and spinal erectors: keeps the deadlift healthy.","B"],
+      ["Hammer Curl","2 × 10","","B"] ],
+    [ ["Weighted Chin-up","4 × 4","Palms towards you. Rest 2 min.","","H"],
+      ["Chest-Supported Row","3 × 8","Pause a beat at the top.","A"],
+      ["EZ Preacher Curl","3 × 6–8","","A"],
+      ["Back Extension","2 × 10–12","","B"],
+      ["Incline Dumbbell Curl","2 × 10–12","Long-head stretch.","B"] ],
+    [ ["Weighted Pull-up","4 × 3","The heaviest pulling of the programme. Rest 2 min.","","H"],
+      ["Pendlay Row","3 × 5","","A"],
+      ["Barbell Curl","3 × 5–6","","A"],
+      ["Back Extension","2 × 10","","B"],
+      ["Hammer Curl","2 × 10","","B"] ],
+    [ ["Weighted Chin-up","3 × 3","Lighter than block 3: fast and clean.","","H"],
+      ["Seated Cable Row","2 × 8","","A"],
+      ["Cable Curl","2 × 10–12","","A"],
+      ["Back Extension","2 × 10","","B"],
+      ["Hammer Curl","2 × 10","","B"] ]
+    ]},
+  legs:{title:"Legs", key:"squat", keyName:"Back Squat", mins:45, cue:II2_CUE.legs,
+    primer:["Box Jump","3 × 3","Mid-height box. Jump up, step down. Between your squat warm-up sets."],
+    acc:[
+    [ ["Romanian Deadlift","3 × 6","Heavy. Hamstring stretch, flat back. Rest 2 min.","","H"],
+      ["Bulgarian Split Squat","3 × 6–8 / leg","Dumbbells. Single-leg strength carries straight into running.","A"],
+      ["Standing Calf Raise","3 × 8–10","Heavy, three seconds down.","A"],
+      ["Seated Leg Curl","2 × 8–10","","B"],
+      ["Hanging Leg Raise","2 × 10–15","","B"] ],
+    [ ["Paused Squat","3 × 3","Three-second pause in the hole at about 80% of today's top set. Rest 2 min.","","H"],
+      ["Walking Lunge","3 × 8 / leg","","A"],
+      ["Seated Calf Raise","3 × 12","","A"],
+      ["Lying Leg Curl","2 × 8–10","","B"],
+      ["Ab Wheel","2 × 8–12","","B"] ],
+    [ ["Stiff-Leg Deadlift","3 × 5","Rest 2 min.","","H"],
+      ["Bulgarian Split Squat","3 × 5–6 / leg","Heavier dumbbells than block 1.","A"],
+      ["Standing Calf Raise","3 × 8","","A"],
+      ["Nordic Curl","2 × 4–6","Lower as slowly as you can. Some of the best hamstring-injury insurance a runner can buy.","B"],
+      ["Cable Crunch","2 × 12","","B"] ],
+    [ ["Romanian Deadlift","2 × 5","Lighter: you are peaking the squat, not chasing soreness.","","H"],
+      ["Leg Press","2 × 8","","A"],
+      ["Standing Calf Raise","2 × 10","","A"],
+      ["Lying Leg Curl","2 × 10","","B"],
+      ["Hanging Leg Raise","2 × 12","","B"] ]
+    ]},
+  shoulders:{title:"Shoulders & Arms", key:"ohp", keyName:"Overhead Press", mins:45, cue:II2_CUE.shoulders,
+    primer:["Med-Ball Slam","3 × 5","Or a light, fast push press if there is no med ball. Between your press warm-up sets."],
+    acc:[
+    [ ["Push Press","3 × 5","Dip and drive with the legs, lock out hard. Start near today's top-set weight. Rest 2 min.","","H"],
+      ["Seated Dumbbell Shoulder Press","3 × 8","","A"],
+      ["Reverse Pec Deck","3 × 15","","A"],
+      ["Lateral Raise","3 × 12–15","","B"],
+      ["Barbell Shrug","3 × 8–10","","B"] ],
+    [ ["Push Press","3 × 4","Rest 2 min.","","H"],
+      ["Arnold Press","3 × 8","","A"],
+      ["Rear Delt Cable Fly","3 × 15","","A"],
+      ["Cable Lateral Raise","3 × 12–15","","B"],
+      ["Dumbbell Shrug","3 × 10","","B"] ],
+    [ ["Push Press","4 × 3","Heaviest push presses of the programme. Rest 2 min.","","H"],
+      ["Machine Shoulder Press","3 × 6–8","","A"],
+      ["Rear Delt Row","3 × 12","","A"],
+      ["Leaning Cable Lateral Raise","3 × 12","","B"],
+      ["Barbell Shrug","3 × 8","","B"] ],
+    [ ["Push Press","2 × 3","Fast and crisp.","","H"],
+      ["Seated Dumbbell Shoulder Press","2 × 8","","A"],
+      ["Reverse Pec Deck","2 × 15","","A"],
+      ["Lateral Raise","2 × 12–15","","B"],
+      ["Dumbbell Shrug","2 × 10","","B"] ]
+    ]}
+};
+const RUN_II2={
+  speed:{
+    1:["int","5 × 1000 m @ I-pace","2 min jog. Programme one finished here: this is the new floor."],
+    2:["hill","8 × 60 s uphill hard, jog down","Steady 4–6% grade at 10 km race effort, not a sprint."],
+    3:["int","6 × 1000 m @ I-pace","2 min jog."],
+    4:["easy","25 min easy + 6 × 20 s strides","Deload."],
+    5:["rep","12 × 400 m @ R-pace","60 s jog. Leg speed on tired legs."],
+    6:["int","5 × 1200 m @ I-pace","2 min jog. The longest VO₂max reps so far."],
+    7:["hill","10 × 60 s uphill hard, jog down","Most hill volume of the programme."],
+    8:["easy","25 min easy + 6 × 20 s strides","Deload. Saturday is the 5 km time trial."],
+    9:["int","6 × 1200 m @ I-pace","2 min jog."],
+    10:["rep","10 × 400 m @ R-pace","45 s jog: the shortest rest yet, same pace."],
+    11:["race","5 × 2000 m @ 10 km goal pace","90 s jog. If the last rep is not at pace, the goal is too fast: log a time trial."],
+    12:["easy","25 min easy + 6 × 20 s strides","Deload."],
+    13:["int","5 × 1000 m @ I-pace","90 s jog. Sharpening."],
+    14:["race","3 × 3000 m @ 10 km goal pace","2 min jog. The key predictor session."],
+    15:["race","4 × 800 m @ 10 km goal pace","90 s jog. Should feel controlled."],
+    16:["easy","20 min easy + 4 × 20 s strides","Race week."]
+  },
+  thresh:{
+    1:["t","4 × 8 min @ T-pace","60 s jog."],
+    2:["t","25 min continuous @ T-pace","One block, no stopping."],
+    3:["t","3 × 12 min @ T-pace","90 s jog."],
+    4:["easy","20 min easy","Deload."],
+    5:["t","30 min continuous @ T-pace",""],
+    6:["t","5 × 7 min @ T-pace","60 s jog."],
+    7:["t","2 × 18 min @ T-pace","2 min jog."],
+    8:["easy","20 min easy","Deload."],
+    9:["mix","20 min @ T-pace, then 4 × 200 m @ R-pace","Threshold then leg speed. 60 s between the 200s."],
+    10:["t","35 min continuous @ T-pace","Longest threshold you will run."],
+    11:["t","4 × 10 min @ T-pace","60 s jog."],
+    12:["easy","20 min easy","Deload."],
+    13:["t","3 × 12 min @ T-pace","75 s jog."],
+    14:["mix","20 min @ T-pace, then 4 × 200 m @ R-pace","60 s between the 200s."],
+    15:["t","2 × 10 min @ T-pace","2 min jog. Last quality before the test."],
+    16:["easy","15 min easy + 4 × 20 s strides","Two days out."]
+  },
+  dist:{
+    1:["steady","8 km steady",""],
+    2:["easy","9 km easy",""],
+    3:["prog","10 km — last 3 km at goal pace","Ease in, finish sharp."],
+    4:["easy","6 km easy","Deload."],
+    5:["easy","10 km easy",""],
+    6:["prog","10 km — last 4 km at goal pace",""],
+    7:["steady","10 km steady",""],
+    8:["tt","5 km TIME TRIAL","Checkpoint. Log it: every pace and your goal pace re-set."],
+    9:["easy","10 km easy",""],
+    10:["prog","10 km — last 5 km at goal pace","Half the run at race pace."],
+    11:["steady","10 km steady",""],
+    12:["easy","6 km easy","Deload."],
+    13:["prog","10 km — last 4 km at goal pace","Dress rehearsal."],
+    14:["easy","8 km easy",""],
+    15:["easy","6 km easy + 4 × 20 s strides","Taper."],
+    16:["tt","10 km TIME TRIAL — the one that counts","Even splits. Hold goal pace for 2 km before you decide anything."]
+  }
+};
+
+/* ---------------- ANYWHERE: bodyweight + one 10 kg kettlebell, 6 weeks ----------------
+   Built on ATHLEAN-X (Jeff Cavaliere) principles: with light loads, difficulty
+   comes from leverage, tempo, range, one leg or arm at a time, and mechanical
+   drop sets (switch to an easier version instead of a lighter weight).
+   Needs: the bell, a sturdy table, two chairs, a step, a towel. "{s}" = this week's sets. */
+const WAVE_BW={
+  1:{s:3,r:0,rpe:"8",bs:0,br:0,bp:0},
+  2:{s:4,r:0,rpe:"8",bs:0,br:0,bp:0},
+  3:{s:3,r:0,rpe:"8.5",bs:0,br:0,bp:0},
+  4:{s:4,r:0,rpe:"8.5",bs:0,br:0,bp:0},
+  5:{s:3,r:0,rpe:"9",bs:0,br:0,bp:0},
+  6:{s:4,r:0,rpe:"9",bs:0,br:0,bp:0}
+};
+const BLOCKS_BW=[
+  {n:"Base",w:[1,2],spine:"gym",
+   lift:"Learn the versions: deficit push-ups, table rows, Bulgarian split squats with the bell, pike push-ups. Three-second lowering on everything. Three sets in week 1, four in week 2.",
+   run:"Running carries straight on: hill sprints, threshold and a distance run, at your current paces."},
+  {n:"Build",w:[3,4],spine:"gym",
+   lift:"Harder versions: archer push-ups, rows with feet on a chair, 1½ reps, Nordic curls, feet-up pike push-ups.",
+   run:"800s and a 20-minute threshold. Week 4 is a 5 km time trial so the paces stay honest."},
+  {n:"Overload",w:[5,6],spine:"run",
+   lift:"The hardest bodyweight versions: plyometric push-ups, pistols to a chair, handstand holds, four-second lowering. Every set ends 1 rep short of failure.",
+   run:"1000 m reps and a 25-minute threshold. Then back to the gym, or week 1 again."}
+];
+const BW_FIN={
+  push:["Mechanical drop set: push-ups","1 round","Feet-up push-ups until 2 short of failure, straight into normal push-ups, then hands on a chair until you can't. No rest between. Jeff Cavaliere's signature finisher: easier version instead of a lighter weight."],
+  pull:["Mechanical drop set: table rows","1 round","Feet on the chair until 2 short of failure, feet on the floor and keep going, then knees bent until you can't. Finish with a 20 s hold at the top."],
+  legs:["Mechanical drop set: legs","1 round","Split-squat jumps until they slow, straight into bodyweight split squats, then a 45 s wall sit. No rest."],
+  shoulders:["Mechanical drop set: shoulders","1 round","Pike push-ups until 2 short of failure, straight into normal push-ups, then 30 s of plank shoulder taps."]
+};
+const GYM_BW={
+  push:{title:"Chest & Triceps", key:null, keyName:"Push-ups", mins:40, fin:BW_FIN.push,
+    acc:[
+    [ ["Deficit Push-up","{s} × 10–15","Hands on two stacks of books so your chest drops below your hands. Three seconds down, one-second pause at the bottom, drive up.",""],
+      ["Feet-Up Push-up","{s} × 8–12","Feet on a chair, body in one straight line. Upper chest.","A"],
+      ["Chair Dip","{s} × 10–15","Hands on a sturdy chair behind you, knees bent. Elbows straight back, not flared. Your one triceps exercise of the week.","A"],
+      ["Single-Arm KB Floor Press","{s} × 12–15 / side","On your back on the floor. Three seconds down until the elbow touches, pause, press.","B"],
+      ["Prone Y-T-W Raise","{s} × 6 each","Face down, thumbs up. Raise the arms into a Y, then a T, then a W. Slow. Shoulder insurance for all the pushing.","B"] ],
+    [ ["Archer Push-up","{s} × 5–8 / side","Wide hands. Lower towards one hand while the other arm stays straight: the bent arm does the work. Too hard? Hands on a step.",""],
+      ["Feet-Up Push-up, 1½ reps","{s} × 8–10","Down, half-way up, down again, then all the way up: that is one rep.","A"],
+      ["Diamond Push-up","{s} × 10–15","Hands together under the chest, elbows brush your ribs. Triceps.","A"],
+      ["KB Squeeze Press","{s} × 15","On the floor, hold the bell by its sides and squeeze it hard the whole set. Three seconds down. Inner chest: definition, not size.","B"],
+      ["Prone Y-T-W Raise","{s} × 8 each","","B"] ],
+    [ ["Archer Push-up, 3 s lower","{s} × 6–8 / side","Count three on the way down every rep.",""],
+      ["Plyometric Push-up","{s} × 5–6","Explode so the hands leave the floor, land soft. Stop when the reps slow.","A"],
+      ["Chair Dip, 1½ reps","{s} × 10–12","Heels on a second chair to make it harder.","A"],
+      ["Single-Arm KB Floor Press, 4 s lower","{s} × 10–12 / side","","B"],
+      ["Prone Y-T-W Raise","{s} × 8 each","","B"] ]
+    ]},
+  pull:{title:"Back & Biceps", key:null, keyName:"Rows", mins:40, fin:BW_FIN.pull,
+    acc:[
+    [ ["Table Row","{s} × 8–12","Lie under a sturdy dining table, grip the edge, body straight, pull your chest to it and squeeze one second. Walk your feet forward to make it harder. Check the table takes your weight first.",""],
+      ["Single-Arm KB Row, 3 s lower","{s} × 12–15 / side","Hand on a chair, flat back. Elbow to the hip, not the ear.","A"],
+      ["KB Curl, 3 s lower","{s} × 10–12 / arm","Palm up, strict. Biceps with the lats, the way you like them.","A"],
+      ["KB Swing","{s} × 20","Your deadlift stand-in. Hinge, snap the hips, let the bell float to chest height. The arms are just ropes.","B"],
+      ["KB Hammer Curl","{s} × 10–12 / arm","Hold the bell by the horn, thumb up. Brachialis: arm thickness.","B"] ],
+    [ ["Table Row, feet on a chair","{s} × 6–10","Body level with the table. Two-second squeeze at the top.",""],
+      ["Single-Arm KB Row, 2 s pause","{s} × 12 / side","","A"],
+      ["KB Concentration Curl, 1½ reps","{s} × 8–10 / arm","Elbow against the inside of your knee. Up, half down, up, all the way down.","A"],
+      ["KB Single-Leg RDL","{s} × 8–10 / leg","Bell in the opposite hand, hinge until your back is flat. Hamstrings and balance.","B"],
+      ["KB Hammer Curl","{s} × 10–12 / arm","","B"] ],
+    [ ["Table Row, 3 s lower","{s} × 6–8","Feet on a chair. Three seconds down every rep.",""],
+      ["Single-Arm KB Row, 4 s lower","{s} × 10 / side","","A"],
+      ["KB Curl, 4 s lower","{s} × 8–10 / arm","","A"],
+      ["Single-Arm KB Swing","{s} × 12 / arm","","B"],
+      ["KB Single-Leg RDL, 3 s lower","{s} × 8 / leg","","B"] ]
+    ]},
+  legs:{title:"Legs", key:null, keyName:"Split squats", mins:40, fin:BW_FIN.legs,
+    acc:[
+    [ ["KB Bulgarian Split Squat","{s} × 8–12 / leg","Back foot on a chair, bell at your chest. Three seconds down, knee just above the floor. With 10 kg, the slow lowering is what makes it hard.",""],
+      ["Sliding Leg Curl","{s} × 8–12","On your back on tiles, a towel under your heels, hips up. Slide the heels out slowly and pull them back in. Hamstrings.","A"],
+      ["Single-Leg Calf Raise","{s} × 15–20 / leg","On a step, three seconds down to a full stretch. Running armour.","A"],
+      ["Jump Squat","{s} × 8","Land soft and quiet, reset between reps. Speed for the running.","B"],
+      ["Lying Leg Raise","{s} × 12–15","Low back pressed into the floor. Slow.","B"] ],
+    [ ["KB Bulgarian Split Squat, 1½ reps","{s} × 8–10 / leg","Down, half-way up, down, all the way up: one rep.",""],
+      ["Nordic Curl","{s} × 4–6","Kneel with your heels hooked under the couch. Lower forward as slowly as you can, catch yourself, push back up.","A"],
+      ["Single-Leg Calf Raise, KB in hand","{s} × 12–15 / leg","","A"],
+      ["Skater Hop","{s} × 8 / side","Bound sideways onto one leg and hold the landing for a second.","B"],
+      ["Lying Leg Raise","{s} × 12–15","","B"] ],
+    [ ["Pistol Squat to a chair","{s} × 5–8 / leg","Sit down onto a chair on one leg with the bell held out in front as a counterweight, stand back up without rocking.",""],
+      ["Nordic Curl","{s} × 5–8","","A"],
+      ["Single-Leg Calf Raise, KB in hand","{s} × 15 / leg","","A"],
+      ["Split Squat Jump","{s} × 6 / leg","Switch legs in the air. Stop when the height drops.","B"],
+      ["Hollow Body Hold","{s} × 30 s","","B"] ]
+    ]},
+  shoulders:{title:"Shoulders & Arms", key:null, keyName:"Pike push-ups", mins:35, fin:BW_FIN.shoulders,
+    acc:[
+    [ ["Pike Push-up","{s} × 8–12","Hips high, hands shoulder-width. Lower the top of your head to a spot just in front of your hands. Your overhead press for now.",""],
+      ["Single-Arm KB Overhead Press","{s} × 10–12 / arm","Standing, ribs down, glutes tight. Full lockout.","A"],
+      ["Leaning KB Lateral Raise","{s} × 10–15 / arm","Hold a door frame and lean away. Lead with the elbow. 10 kg is heavy for this: slow, no swinging.","A"],
+      ["KB High Pull","{s} × 12–15","Hinge and pull the bell to chest height, elbows high. Traps and rear delts.","B"],
+      ["Prone Y-T-W Raise","{s} × 8 each","","B"] ],
+    [ ["Feet-Up Pike Push-up","{s} × 6–10","Feet on a chair, hips over your hands. Closer to a handstand press.",""],
+      ["KB Bottoms-Up Press","{s} × 8 / arm","Bell upside down, grip it hard. It forces a perfect press.","A"],
+      ["Leaning KB Lateral Raise, 3 s lower","{s} × 10–12 / arm","","A"],
+      ["KB High Pull","{s} × 12–15","","B"],
+      ["Prone Y-T-W Raise","{s} × 8 each","","B"] ],
+    [ ["Feet-Up Pike Push-up, 1½ reps","{s} × 6–8","",""],
+      ["Wall Handstand Hold","{s} × 20–30 s","Walk your feet up the wall, belly facing it. Stop if your wrists or shoulders complain.","A"],
+      ["Single-Arm KB Overhead Press, 3 s lower","{s} × 10 / arm","","A"],
+      ["KB High Pull","{s} × 15","","B"],
+      ["Leaning KB Lateral Raise","{s} × 12 / arm","","B"] ]
+    ]}
+};
+const RUN_BW={
+  speed:{
+    1:["hill","20 min easy, then 8 × 10 s hill sprints","Walk down between reps, about 90 s."],
+    2:["int","6 × 800 m @ I-pace","90 s jog."],
+    3:["rep","10 × 400 m @ R-pace","75 s jog."],
+    4:["hill","8 × 60 s uphill hard, jog down","Steady 4–6% grade at 10 km race effort."],
+    5:["int","5 × 1000 m @ I-pace","2 min jog."],
+    6:["easy","25 min easy + 4 × 20 s strides","Easy week before you go back to the gym."]
+  },
+  thresh:{
+    1:["t","3 × 8 min @ T-pace","90 s jog."],
+    2:["t","20 min continuous @ T-pace",""],
+    3:["t","4 × 7 min @ T-pace","75 s jog."],
+    4:["t","2 × 12 min @ T-pace","2 min jog."],
+    5:["t","25 min continuous @ T-pace",""],
+    6:["easy","20 min easy",""]
+  },
+  dist:{
+    1:["easy","8 km easy",""],
+    2:["prog","8 km — last 2 km at goal pace",""],
+    3:["easy","9 km easy",""],
+    4:["tt","5 km TIME TRIAL","Log it: every pace in the app updates."],
+    5:["steady","10 km steady",""],
+    6:["easy","6 km easy",""]
+  }
+};
+
+/* ---------------- the registry ---------------- */
+const PROGS={
+  ii:{id:"ii",kind:"barbell",name:"Iron & Interval",short:"I&I",weeks:20,
+    wave:WAVE_II,blocks:BLOCKS_II,gym:GYM_II,run:RUN_II,peak:1.16,
+    goal:()=>300,
+    pick:"Iron & Interval · 20 wk",
+    blurb:"The original: four barbell lifts from fives down to a tested max, and the 10 km from 60 minutes towards sub-50."},
+  ii2:{id:"ii2",kind:"barbell",name:"Forge",short:"Forge",weeks:16,
+    wave:WAVE_II2,blocks:BLOCKS_II2,gym:GYM_II2,run:RUN_II2,peak:1.09,
+    goal:()=>Math.round(predict10k(currentVdot()+2.5)/10),
+    pick:"Forge (follow-up) · 16 wk",
+    blurb:"The follow-up for after Iron & Interval: the same week shape and lifts, but heavier, more backoff sets, a second heavy lift every session, jumps, and harder runs."},
+  bw:{id:"bw",kind:"bw",name:"Anywhere",short:"Anywhere",weeks:6,
+    wave:WAVE_BW,blocks:BLOCKS_BW,gym:GYM_BW,run:RUN_BW,peak:null,
+    goal:()=>300,
+    pick:"Anywhere (home) · 6 wk",
+    blurb:"For when the gym is closed: four 35–40 minute home sessions with your 10 kg kettlebell, a table and two chairs. The runs carry on as normal."}
+};
+let WAVE=WAVE_II, BLOCKS=BLOCKS_II, GYM=GYM_II, RUN=RUN_II, NW=20, PROG=PROGS.ii;
+function useProg(p){
+  if(!p||PROG===p) return;
+  PROG=p; WAVE=p.wave; BLOCKS=p.blocks; GYM=p.gym; RUN=p.run; NW=p.weeks; PEAK_GAIN=p.peak||1.16;
+}
+
+/* ---------------- the timeline ---------------- */
+function timeline(){
+  const T=(S.timeline||[]).filter(x=>x&&x.from&&x.from>=S.start&&PROGS[x.prog])
+    .slice().sort((a,b)=>a.from<b.from?-1:a.from>b.from?1:0);
+  if(T.length&&T[0].from===S.start) return T;                 /* replaced the start itself */
+  return [{from:S.start,prog:"ii",week:1,base:true}].concat(T);
+}
+function segAt(ds){
+  let s=null;
+  for(const x of timeline()){ if(x.from<=ds) s=x; else break; }
+  return s;
+}
+function segNext(seg){
+  const T=timeline(), i=T.findIndex(x=>x.from===seg.from);
+  return i>-1?(T[i+1]||null):null;
+}
+/* repeated weeks inside one segment: a hold on the segment's own Monday does not count */
+function holdsIn(seg,ds){
+  const nx=segNext(seg);
+  return (S.holds||[]).filter(h=>h>seg.from&&h<=ds&&(!nx||h<nx.from)).length;
+}
+function progOf(ds){ const s=segAt(ds); return PROGS[s?s.prog:"ii"]; }
+function ctx(ds){ const p=progOf(ds||iso(new Date())); useProg(p); return p; }
+/* the Friday a programme's last gym week ends on, for the segment running on ds */
+function progEndDate(ds){
+  const seg=segAt(ds)||timeline()[0], P=PROGS[seg.prog];
+  return addDays(seg.from,(P.weeks-seg.week+holdsIn(seg,"9999-12-31"))*7+4);
+}
+function isPeak(w){ return PROG.kind!=="bw" && blockFor(Math.min(Math.max(w,1),NW))===BLOCKS[BLOCKS.length-1]; }
+function goalPaceSec(){ return PROG.goal(); }
+
+/* bodyweight sessions: this week's set count dropped into "{s}" */
+function bwItems(g,w){
+  const wv=WAVE[Math.min(Math.max(w,1),NW)]||{s:3};
+  return accFor(g,w).map(a=>[a[0],a[1].replace("{s}",wv.s),a[2],a[3]||""]);
+}
 
 const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const DAYFULL=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
@@ -1336,15 +1755,14 @@ function movedInfo(p){
    A Monday in S.holds runs the week before it again, so that week and every
    week after it sit one calendar week later. Dates before the Monday keep the
    week number they always had, so logged history never moves. -------------- */
-function holdsUpTo(ds){ return (S.holds||[]).filter(h=>h<=ds).length; }
+/* V4.0: the week inside whichever programme runs on that day (see 3b) */
 function weekOf(dateStr){
-  const start=parseISO(S.start), d=parseISO(dateStr);
-  const days=Math.round((d-start)/86400000);
-  if(days<0) return 0;
-  return Math.max(Math.floor(days/7)+1-holdsUpTo(dateStr),1);
+  const seg=segAt(dateStr); if(!seg) return 0;
+  const days=Math.round((parseISO(dateStr)-parseISO(seg.from))/86400000);
+  return Math.max(seg.week+Math.floor(days/7)-holdsIn(seg,dateStr),1);
 }
 /* the Friday the gym programme finishes on, after any repeated weeks */
-function gymEndDate(){ return addDays(S.start,(19+(S.holds||[]).length)*7+4); }
+function gymEndDate(){ return progEndDate(iso(new Date())); }
 function blockFor(w){ return BLOCKS.find(b=>w>=b.w[0]&&w<=b.w[1])||BLOCKS[0]; }
 /* week 1 has no prescribed rep count — the reps are what you are measuring */
 function repLabel(wv){ return wv.calib?"AMRAP":wv.r; }
@@ -1353,7 +1771,7 @@ function repLabel(wv){ return wv.calib?"AMRAP":wv.r; }
    4.  SESSION BUILDERS
    ============================================================ */
 function liftPrescription(liftKey,week){
-  const wv=WAVE[Math.min(Math.max(week,1),20)];
+  const wv=WAVE[Math.min(Math.max(week,1),NW)];
   const max=S.e1rm[liftKey]||100;
   const working=max*(wv.g||1);            // the max this block assumes you have earned
   const top=roundLoad(working*wv.p);
@@ -1362,7 +1780,7 @@ function liftPrescription(liftKey,week){
 }
 
 function runPrescription(kind,week){
-  const row=(RUN[kind]||{})[Math.min(Math.max(week,1),20)];
+  const row=(RUN[kind]||{})[Math.min(Math.max(week,1),NW)];
   if(!row) return null;
   const P=paces(currentVdot());
   const map={
@@ -1470,10 +1888,15 @@ function injActive(ds,st){
   st=st===undefined?injState():st;
   return !!(st && ds>=st.since && (!st.grad || ds<st.grad));
 }
+function runShift(ds){
+  let s=pastShiftAt(ds), src=null;
+  (S.injPast||[]).forEach(x=>{ if(x.resume&&ds>=x.resume) src=x.resume; });
+  const st=injState(); if(st&&st.resume&&ds>=st.resume){ s=st.shift; src=st.resume; }
+  if(src && (segAt(src)||{}).from!==(segAt(ds)||{}).from) s=0;
+  return s;
+}
 function runWeek(ds){
-  let s=pastShiftAt(ds);
-  const st=injState(); if(st&&st.resume&&ds>=st.resume) s=st.shift;
-  return Math.min(Math.max(weekOf(ds)-s,1),20);
+  return Math.min(Math.max(weekOf(ds)-runShift(ds),1),progOf(ds).weeks);
 }
 function rehabDay(ds,st){
   st=st===undefined?injState():st;
@@ -1484,6 +1907,7 @@ function rehabDay(ds,st){
 }
 /* the one place every screen asks "what is the run on this day" */
 function runFor(ds,kind){
+  ctx(ds);
   const st=injState(), P=paces(currentVdot());
   if(injActive(ds,st)){
     if(!st.gateOk) return {rtr:true,gate:true,type:"rtr",title:"Readiness checks",
@@ -1504,7 +1928,8 @@ function runFor(ds,kind){
 /* legs-day accessories while injured; null = use the programme's */
 function injAcc(ds,gkey){
   if(gkey!=="legs"||!injActive(ds)) return null;
-  const w=Math.min(Math.max(weekOf(ds),1),20);
+  if(ctx(ds).kind==="bw") return null;
+  const w=Math.min(Math.max(weekOf(ds),1),NW);
   return accFor(GYM.legs,w).map(a=>CORE_ACC.indexOf(a[0])>-1?[HIP_ABD[0],HIP_ABD[1],HIP_ABD[2],a[3]]:a);
 }
 
@@ -1514,7 +1939,7 @@ function injCardHTML(ds,isToday){
   /* after the ladder: say where the plan picks up, for a week or two */
   if(st.grad && ds>=st.grad){
     if(ds>=addDays(st.resume,7)) return "";
-    const test=addDays(st.resume,(20-Math.max(2,weekOf(st.resume)-st.shift))*7+5);
+    const test=addDays(st.resume,(progOf(st.resume).weeks-Math.max(2,weekOf(st.resume)-st.shift))*7+5);
     return `<div class="seg"><div class="banner run"><b>Back on the plan.</b> Running rejoins at run week 2 on
       ${fmtDay(st.resume)} and carries its own week number from there, so the 10&nbsp;km test is now
       <b>${fmtDay(test)}</b>. The gym keeps its own calendar. Keep the calf and hip exercises going twice a week
@@ -1630,6 +2055,48 @@ function rehabHTML(ds){
   });
   return h+`</div><div class="banner plain" style="margin-top:11px;font-size:12.5px"><b>Pain rule:</b> up to 3/10 while you do
     them is fine, as long as it has settled by the next morning. Sharper than that, do fewer reps or less depth, not none.</div></div>`;
+}
+
+/* ---- Forge: jumps or throws between warm-up sets ---- */
+function primerHTML(ds,g){
+  const p=g.primer;
+  return `<div class="ex"><div class="ex-idx">P</div><div class="ex-main">
+    <div class="ex-name">${p[0]} <span class="chip ghost" style="margin-left:4px">Primer</span></div>
+    <div class="ex-pres">${p[1]}</div><div class="ex-cue">${p[2]}</div>
+    <div class="logbar">${setChips(ds,"primer",parseInt(p[1])||3)}</div></div></div>`;
+}
+/* ---- Anywhere: a home session, no barbell ---- */
+function bwSessionHTML(ds,gk,w){
+  const g=GYM[gk], wv=WAVE[Math.min(Math.max(w,1),NW)], items=bwItems(g,w);
+  let h=`<div class="seg"><div class="seg-head"><span class="chip gym">Home</span><h3 class="sub">${g.title}</h3>
+    <span class="when">AM · ${g.mins} min</span></div>
+    <p class="note" style="margin:0 0 10px"><b>${wv.s} sets of each.</b> Stop every set ${+wv.rpe>=9?"one rep":"one or two reps"} short of failure:
+    with a light bell, how close you get to failure is what makes it count. Main exercise 75 s rest; supersets 30 s between, 60 s between rounds.</p>`;
+  if(gk==="legs"&&injActive(ds)) h+=`<div class="banner iron" style="margin-bottom:12px"><b>Injury mode.</b> Skip the jumps and hops:
+    do the split squats slower instead, and stop anything that goes above 3/10 at the outer knee.</div>`;
+  h+=`<div class="exlist">`;
+  let prev=null;
+  items.forEach((a,i)=>{
+    const grp=a[3]||"";
+    if(grp&&grp!==prev){
+      const n=items.filter(x=>x[3]===grp).length;
+      h+=`<div class="ssbar"><span class="sstag">Superset ${grp}</span>
+        <span class="sstext">${n} exercises back to back — 30 s between them, 60 s between rounds</span></div>`;
+    }
+    prev=grp;
+    h+=`<div class="ex ${grp?"in-ss":""}"><div class="ex-idx">${grp||(i+1)}</div><div class="ex-main">
+      <div class="ex-name ${i===0?"key":""}">${a[0]}</div>
+      <div class="ex-pres">${a[1]}</div>
+      ${a[2]?`<div class="ex-cue">${a[2]}</div>`:""}
+      <div class="logbar">${setChips(ds,gk+"-bw"+i,parseInt(a[1])||3)}</div>
+    </div></div>`;
+  });
+  h+=`</div>`;
+  if(g.fin) h+=`<div class="banner iron" style="margin-top:11px"><div class="eyebrow" style="margin-bottom:4px;color:inherit">Finisher · 1 round</div><b>${g.fin[0]}.</b> ${g.fin[2]}
+    <div class="logbar">${setChips(ds,gk+"-bwfin",1)}<span class="tiny" style="align-self:center;margin-left:4px;color:inherit">tap when done</span></div></div>`;
+  if(gk==="pull") h+=`<div class="banner plain" style="margin-top:11px;font-size:12.5px"><b>No table you trust?</b> Do the single-arm
+    kettlebell row as the main exercise too, four seconds down. A doorway pull-up bar is the one cheap buy that would make this programme better.</div>`;
+  return h+`</div>`;
 }
 
 /* tap handlers for everything above; called after each Today render */
@@ -2002,6 +2469,7 @@ function renderToday(){
   const root=document.getElementById("todayRoot");
   const d=parseISO(viewDate), dow=d.getDay();
   const w=weekOf(viewDate);
+  const PR=ctx(viewDate);
   const plan=effectivePlan(viewDate);
   const isToday=viewDate===iso(new Date());
   const log=LOGS[viewDate]||{sets:{},done:false};
@@ -2051,8 +2519,8 @@ function renderToday(){
     root.innerHTML=html; return;
   }
 
-  const wv=WAVE[Math.min(w,20)];
-  const blk=blockFor(Math.min(w,20));
+  const wv=WAVE[Math.min(w,NW)];
+  const blk=blockFor(Math.min(w,NW));
   const restDay=!plan.gym&&!plan.run;
   const spine=plan.gym?"gym":(plan.run?"run":"rest");
   const mvIn=movedInfo(plan).filter(m=>m.from), mvOut=movedInfo(plan).filter(m=>m.gone!==undefined);
@@ -2064,7 +2532,7 @@ function renderToday(){
 
   html+=`<div class="hero"><div class="hero-top"><div class="spine ${spine}"></div><div class="hero-body">
     <div class="hero-line">
-      <span class="chip ${spine}">Week ${Math.min(w,20)} · ${blk.n}</span>
+      <span class="chip ${spine}">${PR.id!=="ii"?PR.short+" · ":""}Week ${Math.min(w,NW)} · ${blk.n}</span>
       ${wv&&wv.deload?'<span class="chip ghost">Deload</span>':''}
       ${wv&&wv.test?'<span class="chip ghost">Test week</span>':''}
       ${mvIn.map(m=>`<span class="chip moved">Moved from ${DAYS[parseISO(m.from).getDay()]}</span>`).join("")}
@@ -2077,11 +2545,14 @@ function renderToday(){
       ? (mvOut.length
           ? "You moved today&rsquo;s work. Nothing left here — the day it went to is below."
           : (rehabDay(viewDate) ? "No training. The rehab circuit below is the only job today." : "Nothing today. No junk miles, no &ldquo;light&rdquo; session. Recovery is where the adaptation happens."))
-      : (plan.gym&&plan.run ? "Gym this morning, run this afternoon — at least six hours apart."
+      : (plan.gym&&plan.run ? (PR.kind==="bw"?"Home session this morning, run this afternoon — at least six hours apart.":"Gym this morning, run this afternoon — at least six hours apart.")
         : (plan.gym?"Morning session.":"Afternoon session."))}</p>
     <div class="hero-when">${dateLabel}</div>
   </div></div>`;
   html+=injCardHTML(viewDate,isToday);
+  if(w>NW) html+=`<div class="seg"><div class="banner iron cbanner" data-goprog="1"><b>${PR.name} is finished.</b>
+    The app repeats week ${NW} until you choose what comes next.${PR.id==="ii"?" Forge is the follow-up built for exactly this point.":""}
+    <br><span class="tiny">Tap to open Setup → Programme &amp; week</span></div></div>`;
 
   /* --- moved sessions: say where things went, and let him undo it --- */
   if(mvIn.length||mvOut.length){
@@ -2107,9 +2578,12 @@ function renderToday(){
   }
 
   /* --- GYM segment --- */
-  if(plan.gym){
+  if(plan.gym && PR.kind==="bw"){
+    html+=bwSessionHTML(viewDate,plan.gym,w);
+  }
+  else if(plan.gym){
     const g=GYM[plan.gym];
-    const pr=liftPrescription(g.key,Math.min(w,20));
+    const pr=liftPrescription(g.key,Math.min(w,NW));
     const topPl=platesFor(pr.top,S.bar), backPl=platesFor(pr.back,S.bar);
 
     const mins = wv.deload ? 30 : (wv.test ? 50 : g.mins);
@@ -2117,7 +2591,7 @@ function renderToday(){
       <span class="chip gym">Gym</span><h3 class="sub">${g.title}</h3>
       <span class="when">AM · ${mins} min</span></div>`;
 
-    if(w===1){
+    if(wv.calib){
       const g1=GYM[plan.gym], pr1=liftPrescription(g1.key,1);
       html+=`<div class="banner iron" style="margin-bottom:12px">
         <b>Calibration week — read this once.</b> Today is the only session with no rep target. You are measuring,
@@ -2137,6 +2611,7 @@ function renderToday(){
         : `<b>Deadlift with the leg in mind.</b> If the back of the knee or the calf goes above 3/10 at any point, stop adding weight and do the backoff sets as rack pulls from just below the knee.`}</div>`;
     }
     html+=`<div class="exlist">`;
+    if(g.primer) html+=primerHTML(viewDate,g);
     /* primary */
     if(wv.test){
       html+=`<div class="ex"><div class="ex-idx">1</div><div class="ex-main">
@@ -2205,8 +2680,8 @@ function renderToday(){
     /* accessories — trimmed in deload and peak */
     const injL=injAcc(viewDate,plan.gym);
     let acc=injL||accFor(g,w);
-    if(!injL){ if(wv.deload) acc=trimAcc(acc,3); else if(w>=17) acc=trimAcc(acc,4); }
-    const setCut = injL ? "" : (wv.deload ? " (2 sets)" : (w>=17 ? " (drop one set)" : ""));
+    if(!injL){ if(wv.deload) acc=trimAcc(acc,3); else if(isPeak(w)) acc=trimAcc(acc,4); }
+    const setCut = injL ? "" : (wv.deload ? " (2 sets)" : (isPeak(w) ? " (drop one set)" : ""));
 
     let prevGroup=null;
     acc.forEach((a,i)=>{
@@ -2218,7 +2693,7 @@ function renderToday(){
       }
       prevGroup=grp;
       html+=`<div class="ex ${grp?"in-ss":""}"><div class="ex-idx">${grp||(i+(wv.test?2:(wv.bs>0?3:2)))}</div><div class="ex-main">
-        <div class="ex-name">${a[0]}</div>
+        <div class="ex-name">${a[0]}${a[4]==="H"?' <span class="chip gym" style="margin-left:4px">Heavy</span>':""}</div>
         <div class="ex-pres">${a[1]}${setCut}</div>
         ${a[2]?`<div class="ex-cue">${a[2]}</div>`:""}
         <div class="logbar">${setChips(viewDate,plan.gym+"-a"+i,parseInt(a[1])||3)}</div>
@@ -2339,6 +2814,7 @@ function renderToday(){
   const cg=document.getElementById("cal-go");
   if(cg) cg.addEventListener("click",()=>{
     const out=document.getElementById("cal-out");
+    ctx(viewDate);
     const w=numOf("cal-w"), r=numOf("cal-r");
     const gk=effectivePlan(viewDate).gym;
     const key=GYM[gk].key, name=GYM[gk].keyName;
@@ -2365,8 +2841,9 @@ function renderToday(){
 
 /* ---- one day, as a tappable row that opens a peek beneath it ---- */
 function dayCellHTML(ds,w){
+  const PR=ctx(ds);
   const d=parseISO(ds), dow=d.getDay(), plan=effectivePlan(ds);
-  const wv=WAVE[Math.min(Math.max(w,1),20)];
+  const wv=WAVE[Math.min(Math.max(w,1),NW)];
   const log=LOGS[ds]||{};
   const isT=ds===iso(new Date());
   const mvIn=movedInfo(plan).filter(m=>m.from), mvOut=movedInfo(plan).filter(m=>m.gone!==undefined);
@@ -2377,7 +2854,9 @@ function dayCellHTML(ds,w){
   if(log.abs) parts.push("Abs");
   const title=parts.length?parts.join(" · "):(mvOut.length?"Cleared":"Rest");
   let sub;
-  if(plan.gym){ const pr=liftPrescription(GYM[plan.gym].key,Math.min(Math.max(w,1),20));
+  if(plan.gym&&PR.kind==="bw"){ const it=bwItems(GYM[plan.gym],w);
+    sub=`At home · ${it[0][0]} · ${wv.s} sets`; }
+  else if(plan.gym){ const pr=liftPrescription(GYM[plan.gym].key,Math.min(Math.max(w,1),NW));
     sub=`${GYM[plan.gym].keyName} ${fmtKg(pr.top)} kg × ${repLabel(wv)}`; }
   else if(plan.run){ const r=runFor(ds,plan.run);
     sub=r?(r.rtr?(r.gate?"No running until all four pass":rtrMain(r.lvl)):(r.title+(r.pace?` @ ${fmtPace(r.pace)}/km`:""))):""; }
@@ -2402,7 +2881,8 @@ function dayCellHTML(ds,w){
 
 /* ---- what's actually in that day ---- */
 function peekHTML(ds,w){
-  w=Math.min(Math.max(w,1),20);
+  const PR=ctx(ds);
+  w=Math.min(Math.max(w,1),NW);
   const dow=parseISO(ds).getDay(), plan=effectivePlan(ds), wv=WAVE[w];
   const mvIn=movedInfo(plan).filter(m=>m.from), mvOut=movedInfo(plan).filter(m=>m.gone!==undefined);
   if(!plan.gym&&!plan.run&&rehabDay(ds)) return `<p class="peek-none">Rest from training, plus the 12–15 minute calf and hip rehab circuit at home.</p><button class="peek-open" data-open="${ds}">Open full session →</button>`;
@@ -2422,11 +2902,20 @@ function peekHTML(ds,w){
     (m.kind==="gym"?"The gym session":"The run")+" from this day "+(m.gone
       ?"is on <b>"+DAYFULL[parseISO(m.gone).getDay()]+"</b>."
       :"is written off.")).join(" ")}</p>`;
-  if(plan.gym){
+  if(plan.gym&&PR.kind==="bw"){
+    const g=GYM[plan.gym], it=bwItems(g,w);
+    h+=`<div class="peek-block">
+      <div class="peek-k"><span class="chip gym">Home</span><span class="mins">AM · ${g.mins} min · ${wv.s} sets</span></div>
+      <div class="peek-lift">${it[0][0]}</div>
+      <div class="peek-sub">${it[0][1]}</div>
+      <div class="peek-acc">then <em>${it.slice(1).map(a=>a[0]).join(", ")}</em>${g.fin?", and a drop-set finisher":""}</div>
+    </div>`;
+  }
+  else if(plan.gym){
     const g=GYM[plan.gym], pr=liftPrescription(g.key,w);
     const mins=wv.deload?30:(wv.test?50:g.mins);
     const injL=injAcc(ds,plan.gym);
-    let acc=injL||accFor(g,w); if(!injL){ if(wv.deload) acc=trimAcc(acc,3); else if(w>=17) acc=trimAcc(acc,4); }
+    let acc=injL||accFor(g,w); if(!injL){ if(wv.deload) acc=trimAcc(acc,3); else if(isPeak(w)) acc=trimAcc(acc,4); }
     h+=`<div class="peek-block">
       <div class="peek-k"><span class="chip gym">Gym</span><span class="mins">AM · ${mins} min</span>
         ${wv.deload?'<span class="chip ghost">Deload</span>':''}${wv.test?'<span class="chip ghost">Test</span>':''}</div>
@@ -2492,7 +2981,8 @@ const RUN_TARGETS={
 const HARD_RUNS=["hill","rep","int","t","mix","prog","tt","race"];
 
 function moveTargets(ds,kind){
-  const w=Math.min(Math.max(weekOf(ds),1),20);
+  ctx(ds);
+  const w=Math.min(Math.max(weekOf(ds),1),NW);
   const origDow=parseISO(ds).getDay();
   const rk=dayPlan(origDow).run;
   const rp=(kind==="run"&&rk)?runFor(ds,rk):null;
@@ -2514,7 +3004,8 @@ function moveTargets(ds,kind){
 }
 
 function sessionLabel(ds,kind){
-  const w=Math.min(Math.max(weekOf(ds),1),20), base=dayPlan(parseISO(ds).getDay());
+  ctx(ds);
+  const w=Math.min(Math.max(weekOf(ds),1),NW), base=dayPlan(parseISO(ds).getDay());
   if(kind==="gym") return base.gym?GYM[base.gym].title:"Gym";
   const r=base.run?runFor(ds,base.run):null;
   return r?r.main:"Run";
@@ -2609,6 +3100,7 @@ function renderWeek(){
   const off=weekOffset===null?auto:weekOffset;
   const mon=new Date(today); mon.setDate(mon.getDate()-((today.getDay()+6)%7)+7*off);
   const w=Math.max(weekOf(iso(mon)),1);
+  const PR=ctx(iso(mon));
   const sun=new Date(mon); sun.setDate(sun.getDate()+6);
   const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const range=`${mon.getDate()} ${MON[mon.getMonth()]} – ${sun.getDate()} ${MON[sun.getMonth()]}`;
@@ -2620,14 +3112,18 @@ function renderWeek(){
   document.querySelectorAll("#weekNav [data-wk]").forEach(b=>b.addEventListener("click",()=>{
     weekOffset=+b.dataset.wk; renderWeek();
   }));
-  const wv=WAVE[Math.min(w,20)], blk=blockFor(Math.min(w,20));
+  const wv=WAVE[Math.min(w,NW)], blk=blockFor(Math.min(w,NW));
 
-  document.getElementById("weekEyebrow").textContent=`Block ${BLOCKS.indexOf(blk)+1} · ${blk.n}`;
+  document.getElementById("weekEyebrow").textContent=`${PR.name} · Block ${BLOCKS.indexOf(blk)+1} · ${blk.n}`;
+  const wp=document.getElementById("weekProg");
+  if(wp) wp.innerHTML=`<button class="bigbtn ghost" data-goprog="1" style="font-size:13px;padding:10px;min-height:46px;letter-spacing:.03em">Change programme or week</button>`;
   const monIso=iso(mon), held=(S.holds||[]).indexOf(monIso)>-1;
-  document.getElementById("weekTitle").textContent=`Week ${Math.min(w,20)} of 20${held?" · repeat":""}`;
+  document.getElementById("weekTitle").textContent=`Week ${Math.min(w,NW)} of ${NW}${held?" · repeat":""}${weekOf(iso(mon))>NW?" · finished":""}`;
   renderHold(monIso,w,held);
   document.getElementById("weekEyebrow").textContent+=` · ${lab}${lab===range?"":" · "+range}`;
-  document.getElementById("weekNote").innerHTML= wv&&wv.deload
+  document.getElementById("weekNote").innerHTML= PR.kind==="bw"
+    ? `<b>${blk.n}, at home.</b> ${wv.s} sets of everything this week, each stopped ${+wv.rpe>=9?"one rep":"one or two reps"} short of failure. With one 10 kg bell, difficulty comes from slower lowering, harder versions and one side at a time, not from load.`
+    : wv&&wv.deload
     ? `<b>Deload.</b> Loads drop to around ${Math.round(wv.p*100)}% and accessories halve. Running stays easy. You will feel like you are wasting a week — you are not; this is where last block's work turns into strength.`
     : wv&&wv.test ? `<b>Test week.</b> Work up to true maxes on all four lifts and run the 10 km. Everything else is optional.`
     : (wv&&wv.calib)
@@ -2637,7 +3133,7 @@ function renderWeek(){
   let html="";
   for(let i=0;i<7;i++){
     const d=new Date(mon); d.setDate(d.getDate()+i);
-    html+=dayCellHTML(iso(d),Math.min(w,20));
+    html+=dayCellHTML(iso(d),Math.min(w,NW));
   }
   document.getElementById("weekGrid").innerHTML=html;
 
@@ -2656,7 +3152,18 @@ function renderWeek(){
   document.getElementById("weekVol").innerHTML=
     (injWeek?`<b style="color:var(--iron)">Injury mode is on.</b> Runs are readiness checks or walk-run sessions, legs day swaps the RDL and leg curls for calf, hip and tendon work, and the rehab circuit sits on Tue, Fri and Sun (plus the run days until the four checks pass). Tap a run day for that day&rsquo;s session.${moved?"<br><br>":""}`:"")+
     (moved?`<b style="color:var(--iron)">You moved something this week:</b> ${moved}. Your watch is unchanged &mdash; it still has the original days. <br><br>`:"")+
-    (injWeek?"":`<b>This week:</b> 4 gym sessions, 3 runs. Sunday is the only full rest day — Wednesday has no gym but still has the threshold run, which is the session that moves your 10 km more than any other. Roughly 18–26 km of running, deliberately low: every kilometre here has a job and there are no filler miles. Easy pace right now is <b class="num">${fmtPace(P.easy[0])}–${fmtPace(P.easy[1])}/km</b> and it should feel almost embarrassingly slow.`);
+    (injWeek?"":PR.id!=="ii"?weekSummary(PR):`<b>This week:</b> 4 gym sessions, 3 runs. Sunday is the only full rest day — Wednesday has no gym but still has the threshold run, which is the session that moves your 10 km more than any other. Roughly 18–26 km of running, deliberately low: every kilometre here has a job and there are no filler miles. Easy pace right now is <b class="num">${fmtPace(P.easy[0])}–${fmtPace(P.easy[1])}/km</b> and it should feel almost embarrassingly slow.`);
+}
+
+function weekSummary(PR){
+  const P=paces(currentVdot());
+  if(PR.kind==="bw") return `<b>This week:</b> 4 home sessions of 35–40 minutes and 3 runs. You need the 10 kg bell, a sturdy table,
+    two chairs, a step and a towel. The runs carry on exactly as they would from the gym: easy pace is
+    <b class="num">${fmtPace(P.easy[0])}–${fmtPace(P.easy[1])}/km</b>.`;
+  return `<b>This week:</b> 4 gym sessions, 3 runs, on the same days as before. Every gym session is a main lift, a second heavy
+    lift and two short supersets: 45 minutes if you keep the rests honest. Roughly 22–28 km of running, two hard sessions and a
+    distance run that often finishes at goal pace, <b class="num">${fmtPace(goalPaceSec())}/km</b> right now. Easy is still
+    <b class="num">${fmtPace(P.easy[0])}–${fmtPace(P.easy[1])}/km</b>.`;
 }
 
 /* repeat-a-week control: on this week and next week only, never on the past */
@@ -2673,21 +3180,21 @@ function renderHold(monIso,w,held){
   /* the same Monday listed several times = a whole block restarted here (Dec 2026) */
   const nHeld=(S.holds||[]).filter(x=>x===monIso).length;
   if(held && nHeld>1){
-    h=`<div class="banner iron"><b>${blockFor(Math.min(w,20)).n} block again, from week ${w}.</b> Training was on and off for a few weeks,
-      so the block restarts here and everything after it sits ${nHeld} weeks later. The gym now finishes on <b>${fmt(gymEndDate())}</b>.
+    h=`<div class="banner iron"><b>${blockFor(Math.min(w,NW)).n} block again, from week ${w}.</b> Training was on and off for a few weeks,
+      so the block restarts here and everything after it sits ${nHeld} weeks later. The ${PROGS[(segAt(monIso)||{prog:"ii"}).prog].name} programme now finishes on <b>${fmt(progEndDate(monIso))}</b>.
       ${injActive(monIso)?"Runs still follow the walk-run ladder, which goes by how the leg feels, not by dates.":"Runs move with it."}
       Your watch follows at the next Garmin sync.</div>`;
     if(editable) h+=`<button class="bigbtn ghost" id="holdBtn" style="margin-top:9px;font-size:14px;min-height:46px">Undo: make this week ${w+nHeld}</button>`;
   }else if(held){
     h=`<div class="banner iron"><b>Week ${w} again.</b> You missed most of the week before, so this week repeats
-      it and everything after it sits a week later. The gym now finishes on <b>${fmt(gymEndDate())}</b>.
+      it and everything after it sits a week later. The ${PROGS[(segAt(monIso)||{prog:"ii"}).prog].name} programme now finishes on <b>${fmt(progEndDate(monIso))}</b>.
       ${injActive(monIso)?"Runs still follow the walk-run ladder, which goes by how the leg feels, not by dates.":"Runs move with it."}
       Your watch follows at the next Garmin sync.</div>`;
     if(editable) h+=`<button class="bigbtn ghost" id="holdBtn" style="margin-top:9px;font-size:14px;min-height:46px">Undo: make this week ${w+1}</button>`;
-  }else if(editable && w>=2 && w<=20){
+  }else if(editable && w>=2 && w<=NW){
     h=`<div class="banner plain"><b>Missed most of week ${w-1}?</b> Run week ${w-1} again here instead of starting
-      week ${w}. Every week after it moves one week later, so the gym would finish on
-      <b>${fmt(addDays(gymEndDate(),7))}</b>. What you logged stays where it is.</div>
+      week ${w}. Every week after it moves one week later, so the programme would finish on
+      <b>${fmt(addDays(progEndDate(monIso),7))}</b>. What you logged stays where it is.</div>
       <button class="bigbtn ghost" id="holdBtn" style="margin-top:9px;font-size:14px;min-height:46px">Repeat week ${w-1} here</button>`;
   }
   el.innerHTML=h;
@@ -2704,28 +3211,15 @@ function renderHold(monIso,w,held){
 /* ============================================================
    8.  RENDER — PLAN
    ============================================================ */
-function renderPlan(){
-  const nowW=Math.max(weekOf(iso(new Date())),1);
-  document.getElementById("blockList").innerHTML=BLOCKS.map((b,i)=>{
-    const now=nowW>=b.w[0]&&nowW<=b.w[1];
-    return `<div class="block ${now?"now":""}"><div class="spine ${b.spine}"></div><div class="block-b">
-      <div class="block-h"><span class="block-n">${i+1}. ${b.n}</span>
-        ${now?'<span class="chip gym">You are here</span>':''}
-        <span class="block-w">Wk ${b.w[0]}–${b.w[1]}</span></div>
-      <div class="block-two">
-        <div class="bcol"><span class="eyebrow">Iron</span><p>${b.lift}</p></div>
-        <div class="bcol"><span class="eyebrow">Interval</span><p>${b.run}</p></div>
-      </div></div></div>`;
-  }).join("");
-
-  document.getElementById("rationale").innerHTML=`
-    <p class="note" style="margin:0 0 10px"><b>Running will not cost you muscle.</b> The 2021 Schumann meta-analysis found concurrent training produced no meaningful reduction in strength or hypertrophy versus lifting alone. The one thing that suffers is explosive power — which is not what you are chasing. Session separation, endurance frequency and training status all failed to change the result.</p>
-    <p class="note" style="margin:0 0 10px"><b>The heavy lifting makes you faster.</b> Llanos-Lagos' 2024 meta-analysis found high-load work at ≥80% 1RM improves running economy, and does it most at faster speeds. Your squat and deadlift are not a tax on the 10 km — they are part of the training for it. Submaximal loads did nothing; heavy did.</p>
-    <p class="note" style="margin:0 0 10px"><b>Volume is deliberately restrained.</b> Pelland's 2025 dose–response meta-regression puts the efficient zone at roughly 5–10 hard sets per muscle per week, with returns thinning past 10 and thinning badly past 19. This programme sits at 8–12 per muscle — enough to grow on, cheap enough to recover from while running three times a week, and it fits the 45 minutes you have.</p>
-    <p class="note" style="margin:0 0 10px"><b>Forty-five minutes is enough — if you spend it right.</b> The heavy lift keeps its full 2½–3 minutes of rest, because incomplete rest is the one thing that genuinely blunts a strength set. Every minute is clawed back on the accessories instead, which run as supersets of muscles that do not compete: pressing paired with triceps, pulling paired with curls, quads paired with hamstrings. Neither exercise limits the other, so the rest you would have stood through is spent training something else.</p>
-    <p class="note" style="margin:0"><b>Honest expectations.</b> At an intermediate rate of gain, 72 → 77 kg is a 7–9 month project, not a 5-month one. Twenty weeks should put you around 75–76 kg with most of it lean, bench over 100 kg for reps, and deadlift past your old 160. The 10 km is the aggressive target: 60 to sub-50 is a 17% improvement, at the top of what a year of training normally buys. It is reachable off this running volume — but if week 14's progression run feels ugly, take sub-52 at week 20 and hold the block another six weeks.</p>`;
-
-  const rows=[
+/* Plan tab: any of the three programmes can be read; the one running now is the default */
+let planView=null;
+const PLAN_INTRO={
+  ii:["Twenty weeks","The arc","Four blocks. Each ends in a deload or a test. Lifting rep ranges descend from fives to singles as the running gets sharper — the two never peak against each other."],
+  ii2:["Sixteen weeks · the follow-up","Forge","For when Iron & Interval is done. The same four lifts and the same week, made harder: more heavy sets, a second heavy lift every session, jumps between warm-ups, and faster running. Four blocks of four weeks, each ending in a deload or the test."],
+  bw:["Six weeks · no gym needed","Anywhere","For gym closures, holidays and travel: bodyweight plus your 10 kg kettlebell, built on ATHLEAN-X principles. The same four sessions on the same days, and the runs carry on. Pick it in Setup for as many weeks as you need, then go back to the gym at any week you choose."]
+};
+const PLAN_ROWS={
+  ii:[
     ["Mon","Chest & Triceps — Bench","Speed: hills or intervals","Freshest legs of the week go to the fastest running."],
 
     ["Tue","Back & Biceps — Deadlift","—","Deadlift day is the day after speed work, not before it."],
@@ -2734,12 +3228,77 @@ function renderPlan(){
     ["Fri","Shoulders — Overhead Press","—","No leg loading. Recovery in disguise."],
     ["Sat","—","Distance, capped at 10 km","Two days clear of squats."],
     ["Sun","—","—","Full stop."]
-  ];
+  ],
+  ii2:[
+    ["Mon","Chest & Triceps — Bench, then paused bench","Speed: VO₂ reps, hills or race-pace reps","Freshest legs go to the fastest running."],
+    ["Tue","Back & Biceps — Deadlift, then weighted pull-ups","—","Deadlift day is the day after speed work, not before it."],
+    ["Wed","—","Threshold, up to 35 min","No lifting. The one clean quality day."],
+    ["Thu","Legs — Squat, then RDL or paused squat","—","32 hours after threshold, 48 before the distance run."],
+    ["Fri","Shoulders — Press, then push press","—","Barely touches the legs."],
+    ["Sat","—","Distance with a goal-pace finish, max 10 km","Two days clear of squats."],
+    ["Sun","—","—","Full stop."]],
+  bw:[
+    ["Mon","Chest & Triceps — push-ups, dips, KB floor press","Speed: hills or intervals","Same day as the gym version."],
+    ["Tue","Back & Biceps — table rows, KB rows, swings, curls","—","Swings stand in for the deadlift."],
+    ["Wed","—","Threshold","No home session: the quality run day."],
+    ["Thu","Legs — split squats, Nordic curls, jumps","—","Two days before the long run."],
+    ["Fri","Shoulders & Arms — pike push-ups, KB press, raises","—","No leg loading."],
+    ["Sat","—","Distance, max 10 km","Two days clear of legs."],
+    ["Sun","—","—","Full stop."]]
+};
+const PLAN_WHY={
+  ii:()=>`
+    <p class="note" style="margin:0 0 10px"><b>Running will not cost you muscle.</b> The 2021 Schumann meta-analysis found concurrent training produced no meaningful reduction in strength or hypertrophy versus lifting alone. The one thing that suffers is explosive power — which is not what you are chasing. Session separation, endurance frequency and training status all failed to change the result.</p>
+    <p class="note" style="margin:0 0 10px"><b>The heavy lifting makes you faster.</b> Llanos-Lagos' 2024 meta-analysis found high-load work at ≥80% 1RM improves running economy, and does it most at faster speeds. Your squat and deadlift are not a tax on the 10 km — they are part of the training for it. Submaximal loads did nothing; heavy did.</p>
+    <p class="note" style="margin:0 0 10px"><b>Volume is deliberately restrained.</b> Pelland's 2025 dose–response meta-regression puts the efficient zone at roughly 5–10 hard sets per muscle per week, with returns thinning past 10 and thinning badly past 19. This programme sits at 8–12 per muscle — enough to grow on, cheap enough to recover from while running three times a week, and it fits the 45 minutes you have.</p>
+    <p class="note" style="margin:0 0 10px"><b>Forty-five minutes is enough — if you spend it right.</b> The heavy lift keeps its full 2½–3 minutes of rest, because incomplete rest is the one thing that genuinely blunts a strength set. Every minute is clawed back on the accessories instead, which run as supersets of muscles that do not compete: pressing paired with triceps, pulling paired with curls, quads paired with hamstrings. Neither exercise limits the other, so the rest you would have stood through is spent training something else.</p>
+    <p class="note" style="margin:0"><b>Honest expectations.</b> At an intermediate rate of gain, 72 → 77 kg is a 7–9 month project, not a 5-month one. Twenty weeks should put you around 75–76 kg with most of it lean, bench over 100 kg for reps, and deadlift past your old 160. The 10 km is the aggressive target: 60 to sub-50 is a 17% improvement, at the top of what a year of training normally buys. It is reachable off this running volume — but if week 14's progression run feels ugly, take sub-52 at week 20 and hold the block another six weeks.</p>`,
+  ii2:()=>`
+    <p class="note" style="margin:0 0 10px"><b>Heavier, not just longer.</b> Past the beginner stage, strength keeps coming from heavy loads and more hard sets. Schoenfeld's 2017 meta-analysis found maximal strength improves more with heavy loads than light ones, even where muscle growth is similar, and Ralston's 2017 meta-analysis found more weekly sets per lift gave more strength. So Forge keeps your four lifts and the week you know, and adds four backoff sets instead of two or three, plus a second heavy lift after each main lift.</p>
+    <p class="note" style="margin:0 0 10px"><b>Jumps between warm-up sets.</b> Paavolainen's 1999 study on endurance runners found that replacing part of their training with explosive strength work improved 5 km time, through better running economy and muscle power. The box jumps, swings, slams and plyometric push-ups cost no extra time: they go in the rest you already take between warm-up sets.</p>
+    <p class="note" style="margin:0 0 10px"><b>Running gets harder, not longer, and that has a cost.</b> For a 10 km, more easy kilometres is the best-proven lever there is, and you have said 10 km is the most you want to run. So Forge makes the sessions faster instead: longer VO₂max reps (1000 to 1200 m), threshold up to 35 minutes, and race-pace reps of 2 and 3 km. It works, but more slowly than it would with a fourth, easy run. If you ever want one, 30 easy minutes on a Sunday is the cheapest add.</p>
+    <p class="note" style="margin:0 0 10px"><b>Goal pace moves with you.</b> Instead of a fixed number, Forge aims at your current 10 km plus about two and a half VDOT points, roughly what sixteen good weeks buy at your level. Right now that is <b class="num">${fmtClock(PROGS.ii2.goal()*10)}</b> (${fmtPace(PROGS.ii2.goal())}/km). Every time trial you log re-sets it.</p>
+    <p class="note" style="margin:0 0 10px"><b>Honest expectations.</b> Intermediate lifters gain slowly. Forge assumes 3% more strength by week 5, 6% by week 9 and 9% at the week 16 test. If a block feels easy, re-set your maxes at the deload instead of adding weight mid-block. More backoffs and harder runs mean more fatigue: if sleep or food slips, strength stalls first, and that is the signal to take a deload early, not to push.</p>
+    <p class="tiny" style="margin:0"><b>What is research and what is my judgement.</b> Research-backed: heavy loads and more sets for strength, explosive work for running economy, the Daniels pace system the runs use. My judgement: the percentages, which second lifts, and sixteen weeks rather than twelve or twenty. I could not search the web while building this, so check any study here before you lean on it.</p>`,
+  bw:()=>`
+    <p class="note" style="margin:0 0 10px"><b>What it can and cannot do.</b> Light loads taken close to failure build about as much muscle as heavy ones (Schoenfeld's 2017 meta-analysis again), so this keeps your muscle. What it cannot do is push your one-rep max up: that needs heavy weight. Short breaks cost little. Reviews of detraining in trained people find strength holds up well for about three weeks, and Spiering's 2021 review found a small dose of hard sets is enough to keep it. Expect your barbell numbers to be about where you left them, perhaps a little down for a week or two after you go back.</p>
+    <p class="note" style="margin:0 0 10px"><b>Push-ups are a real chest exercise.</b> Calatayud's 2015 study matched push-ups and bench press for muscle activity and found similar strength gains. That is why push-ups, made harder with deficits, archers and slow lowering, do the bench's job here, without adding chest size you do not want.</p>
+    <p class="note" style="margin:0 0 10px"><b>The ATHLEAN-X part.</b> Jeff Cavaliere's approach to bodyweight training: when you cannot add weight, make the exercise harder. Three- to four-second lowering, one-and-a-half reps, one arm or one leg at a time, explosive reps, and his signature mechanical drop set: go to near failure, switch straight to an easier version, keep going. Every session here ends with one. He also never skips the back of the shoulder, hence the Y-T-W raises. This is built from his methods; it is not a copy of one of his paid programmes.</p>
+    <p class="note" style="margin:0 0 10px"><b>The weak spot is pulling.</b> Without a bar, rows under a sturdy table are the best pull you have, and the 10 kg bell covers curls and single-arm rows. A doorway pull-up bar is the one cheap buy that would make this better. With 10 kg, legs get their difficulty from one-leg work, slow lowering, jumps and Nordic curls rather than load.</p>
+    <p class="note" style="margin:0 0 10px"><b>Running does not stop.</b> The gym closing does not close the roads, so the three runs carry on at your current paces, with a 5 km time trial in week 4 to keep them honest.</p>
+    <p class="tiny" style="margin:0"><b>What is research and what is my judgement.</b> Research-backed: load versus closeness to failure for muscle, short-term retention of strength, push-ups versus bench. Jeff Cavaliere's methods are coaching practice, not research. My judgement: the exercise choices and the six-week layout. I could not search the web while building this, so check any study here before you lean on it.</p>`
+};
+function renderPlan(){
+  const today=iso(new Date()), act=ctx(today);
+  const PR=planView?PROGS[planView]:act;
+  useProg(PR);
+  const nowW=PR===act?Math.max(weekOf(today),1):0;
+  document.getElementById("planPick").innerHTML=Object.keys(PROGS).map(k=>
+    `<button class="segbtn ${PROGS[k]===PR?"on":""}" data-planview="${k}">${PROGS[k].short}${PROGS[k]===act?" · now":""}</button>`).join("");
+  const I=PLAN_INTRO[PR.id];
+  document.getElementById("planEyebrow").textContent=I[0];
+  document.getElementById("planTitle").textContent=I[1];
+  document.getElementById("planIntro").textContent=I[2];
+  document.getElementById("blockList").innerHTML=BLOCKS.map((b,i)=>{
+    const now=nowW>=b.w[0]&&nowW<=b.w[1];
+    return `<div class="block ${now?"now":""}"><div class="spine ${b.spine}"></div><div class="block-b">
+      <div class="block-h"><span class="block-n">${i+1}. ${b.n}</span>
+        ${now?'<span class="chip gym">You are here</span>':''}
+        <span class="block-w">Wk ${b.w[0]}–${b.w[1]}</span></div>
+      <div class="block-two">
+        <div class="bcol"><span class="eyebrow">${PR.kind==="bw"?"Home":"Iron"}</span><p>${b.lift}</p></div>
+        <div class="bcol"><span class="eyebrow">Interval</span><p>${b.run}</p></div>
+      </div></div></div>`;
+  }).join("")+(PR===act?"":`<button class="bigbtn ghost" data-goprog="1" style="font-size:14px;min-height:46px">Use ${PR.name}: pick the week in Setup</button>`);
+
+  document.getElementById("rationale").innerHTML=PLAN_WHY[PR.id]();
+
+  const rows=PLAN_ROWS[PR.id];
   document.getElementById("templateTable").innerHTML=
-    `<thead><tr><th>Day</th><th>Gym (AM)</th><th>Run (PM)</th><th>Why there</th></tr></thead><tbody>`+
+    `<thead><tr><th>Day</th><th>${PR.kind==="bw"?"Home (AM)":"Gym (AM)"}</th><th>Run (PM)</th><th>Why there</th></tr></thead><tbody>`+
     rows.map(r=>`<tr><td style="font-weight:600">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td style="color:var(--muted);font-size:12.5px">${r[3]}</td></tr>`).join("")+
     `</tbody>`;
-
+  ctx(today);
   renderFood(); renderFoodLog();
 }
 
@@ -3610,6 +4169,7 @@ let foodWeek=null;   /* null = follow the programme week; a number = he picked o
 function rotationFor(w){ return ROTATIONS[((Math.max(w,1)-1)%4+4)%4]; }
 
 function renderFood(){
+  ctx(iso(new Date()));
   const n=nutrition();
   const wNow=Math.max(weekOf(iso(new Date())),1);
   const auto=rotationFor(wNow);
@@ -3637,7 +4197,7 @@ function renderFood(){
     </div>
 
     <div>
-      <span class="eyebrow">Menu ${R.id} · ${foodWeek===null?`week ${Math.min(wNow,20)}`:"you picked this one"}</span>
+      <span class="eyebrow">Menu ${R.id} · ${foodWeek===null?`week ${Math.min(wNow,NW)}`:"you picked this one"}</span>
       <h2 class="sec" style="margin-top:2px">${R.name}</h2>
       <p class="note" style="margin:6px 0 0">${R.blurb}</p>
     </div>
@@ -3647,7 +4207,7 @@ function renderFood(){
     </div>
     <div class="banner plain" style="font-size:12.5px">
       ${foodWeek===null
-        ? `The menu changes every week and repeats every four — week ${Math.min(wNow,20)} is <b>${R.name}</b>, next week is <b>${rotationFor(wNow+1).name}</b>. Tap any of the four above to look ahead or to stay on one you liked.`
+        ? `The menu changes every week and repeats every four — week ${Math.min(wNow,NW)} is <b>${R.name}</b>, next week is <b>${rotationFor(wNow+1).name}</b>. Tap any of the four above to look ahead or to stay on one you liked.`
         : `Showing menu <b>${R.id}</b> because you picked it. <button class="linkbtn" id="rotAuto">Go back to following the programme</button> — that would put you on <b>${auto.name}</b> this week.`}
     </div>
 
@@ -3728,6 +4288,7 @@ function renderFood(){
    9.  RENDER — NUMBERS
    ============================================================ */
 function renderNumbers(){
+  const PR=ctx(iso(new Date()));
   const n=nutrition();
   const bwNow=METRICS.bw.length?METRICS.bw[METRICS.bw.length-1].kg:S.bw;
   const bwStart=METRICS.bw.length?METRICS.bw[0].kg:S.bw;
@@ -3739,7 +4300,8 @@ function renderNumbers(){
 
   const bwPct=Math.max(0,Math.min(100,((bwNow-bwStart)/(S.target-bwStart||1))*100));
   const base=S.baseline10k||3600;
-  const runPct=Math.max(0,Math.min(100,((base-predicted10k)/((base-3000)||1))*100));
+  const goal10=goalPaceSec()*10;
+  const runPct=Math.max(0,Math.min(100,((base-predicted10k)/((base-goal10)||1))*100));
 
   document.getElementById("goalTiles").innerHTML=`
     <div class="tile"><div class="tile-k">Bodyweight</div>
@@ -3748,17 +4310,17 @@ function renderNumbers(){
       <div class="tile-bar"><i style="width:${bwPct}%;background:var(--iron)"></i></div></div>
     <div class="tile"><div class="tile-k">Predicted 10 km</div>
       <div class="tile-v">${fmtClock(predicted10k)}</div>
-      <div class="tile-d">VDOT ${vd.toFixed(1)} → goal 50:00</div>
+      <div class="tile-d">VDOT ${vd.toFixed(1)} → goal ${fmtClock(goal10)}</div>
       <div class="tile-bar"><i style="width:${runPct}%;background:var(--run)"></i></div></div>
     <div class="tile"><div class="tile-k">Bench e1RM</div>
       <div class="tile-v">${showMax(S.e1rm.bench)}<span style="font-size:16px">kg</span></div>
-      <div class="tile-d">week 20 target ${fmtKg(targetFor("bench"))} kg · old best ≈ 107</div></div>
+      <div class="tile-d">${PR.kind==="bw"?"gym":"week "+NW} target ${fmtKg(targetFor("bench"))} kg · old best ≈ 107</div></div>
     <div class="tile"><div class="tile-k">Deadlift e1RM</div>
       <div class="tile-v">${showMax(S.e1rm.dead)}<span style="font-size:16px">kg</span></div>
-      <div class="tile-d">week 20 target ${fmtKg(targetFor("dead"))} kg · old best ≈ 176</div></div>
+      <div class="tile-d">${PR.kind==="bw"?"gym":"week "+NW} target ${fmtKg(targetFor("dead"))} kg · old best ≈ 176</div></div>
     <div class="tile"><div class="tile-k">Sessions logged</div>
       <div class="tile-v">${doneCount}</div>
-      <div class="tile-d">week ${Math.min(wNow,20)} of 20</div></div>
+      <div class="tile-d">${PR.short} · week ${Math.min(wNow,NW)} of ${NW}</div></div>
     <div class="tile"><div class="tile-k">Daily fuel</div>
       <div class="tile-v">${n.kcal}</div>
       <div class="tile-d">${n.p} P · ${n.c} C · ${n.f} F</div></div>`;
@@ -3776,11 +4338,13 @@ function renderNumbers(){
   document.getElementById("strChart").innerHTML=
     `<div class="chart-h"><span class="eyebrow">Estimated maxes</span></div>
      <div class="tablewrap"><table class="table">
-     <thead><tr><th>Lift</th><th style="text-align:right">e1RM now</th><th style="text-align:right">Top set this week</th><th style="text-align:right">Wk 20 target</th></tr></thead><tbody>
+     <thead><tr><th>Lift</th><th style="text-align:right">e1RM now</th><th style="text-align:right">Top set this week</th><th style="text-align:right">${PR.kind==="bw"?"Gym":"Wk "+NW} target</th></tr></thead><tbody>
      ${[["bench","Bench Press"],["squat","Back Squat"],["dead","Deadlift"],["ohp","Overhead Press"]].map(l=>{
-        const pr=liftPrescription(l[0],Math.min(wNow,20));
+        if(PR.kind==="bw") return `<tr><td style="font-weight:600">${l[1]}</td><td class="n">${showMax(S.e1rm[l[0]])} kg</td>`+
+          `<td class="n" style="color:var(--muted)">at home</td><td class="n" style="color:var(--iron);font-weight:600">${fmtKg(targetFor(l[0]))} kg</td></tr>`;
+        const pr=liftPrescription(l[0],Math.min(wNow,NW));
         return `<tr><td style="font-weight:600">${l[1]}</td><td class="n">${showMax(S.e1rm[l[0]])} kg</td>`+
-          `<td class="n">${fmtKg(pr.top)} × ${repLabel(WAVE[Math.min(wNow,20)])}<br><span style="font-size:10.5px;color:var(--muted)">${platesFor(pr.top,S.bar)||"—"}</span></td>`+
+          `<td class="n">${fmtKg(pr.top)} × ${repLabel(WAVE[Math.min(wNow,NW)])}<br><span style="font-size:10.5px;color:var(--muted)">${platesFor(pr.top,S.bar)||"—"}</span></td>`+
           `<td class="n" style="color:var(--iron);font-weight:600">${fmtKg(pr.target)} kg</td></tr>`;
      }).join("")}
      </tbody></table></div>
@@ -3802,7 +4366,7 @@ function renderNumbers(){
      ["Threshold (T)",fmtPace(P.thresh),hrBand("Threshold"),"Wednesday. The single most valuable session you run."],
      ["Interval (I)",fmtPace(P.interval),hrBand("Interval"),"800s and 1000s — VO₂max work"],
      ["Repetition (R)",fmtPace(P.rep),"—","400s — leg speed, too short for heart rate to catch up"],
-     ["Goal race","5:00",hrBand("Threshold"),"Sub-50 10 km — 50:00 flat"]
+     ["Goal race",fmtPace(goalPaceSec()),hrBand("Threshold"),`${PR.name} 10 km goal — ${fmtClock(goalPaceSec()*10)}`]
     ].map(r=>`<tr><td style="font-weight:600">${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2]}</td><td style="color:var(--muted);font-size:12.5px">${r[3]}</td></tr>`).join("")+
     `</tbody>`+
     `<caption style="caption-side:bottom;text-align:left;padding:10px 8px 4px;color:var(--muted);font-size:12px">
@@ -3970,7 +4534,107 @@ function fillSetup(){
   renderPlates();
   renderBrief();
   renderDataCard();
+  renderProgCard();
 }
+
+/* ============================================================
+   10a. PROGRAMME & WEEK (Dec 2026, V4.0)
+   Pick a programme, a week and the Monday it starts on. Everything before
+   that Monday keeps what it had; everything from it follows the new choice
+   until the next switch. Each switch is one entry in S.timeline.
+   ============================================================ */
+let PGF={prog:null,from:null,week:null,picked:false};
+function fmtDayY(ds){ const d=parseISO(ds); return fmtDay(ds)+(d.getFullYear()!==new Date().getFullYear()?" "+d.getFullYear():""); }
+function pgMondays(){
+  const m=weekMonday(iso(new Date())), first=S.start>m?S.start:m, out=[];
+  for(let i=0;i<16;i++) out.push(addDays(first,i*7));
+  return out;
+}
+function weekLabel(P,w){
+  const b=P.blocks.find(x=>w>=x.w[0]&&w<=x.w[1])||P.blocks[0], wv=P.wave[w]||{};
+  return "week "+w+" · "+b.n+(wv.deload?" · deload":wv.test?" · test":wv.calib?" · calibration":"");
+}
+function renderProgCard(){
+  const box=document.getElementById("progCard"); if(!box) return;
+  const today=iso(new Date()), Pn=progOf(today), wn=weekOf(today);
+  const MS=pgMondays(), nextMon=MS[Math.min(1,MS.length-1)];
+  if(!PGF.from||MS.indexOf(PGF.from)<0) PGF.from=nextMon;
+  if(!PGF.prog) PGF.prog=progOf(PGF.from).id;
+  const Pp=PROGS[PGF.prog];
+  if(!PGF.week||PGF.week>Pp.weeks) PGF.week = progOf(PGF.from)===Pp ? Math.min(Math.max(weekOf(PGF.from),1),Pp.weeks) : 1;
+
+  document.getElementById("pgNow").innerHTML = wn===0
+    ? `<b>Not started yet.</b> Iron &amp; Interval week 1 begins ${fmtDayY(S.start)}.`
+    : `<b>Now:</b> ${esc(Pn.name)}, ${weekLabel(Pn,Math.min(wn,Pn.weeks))}${wn>Pn.weeks?" <b>(finished: it repeats its last week until you choose what is next)</b>":""}.`;
+  document.getElementById("pgSel").innerHTML=Object.keys(PROGS).map(k=>
+    `<option value="${k}" ${k===PGF.prog?"selected":""}>${esc(PROGS[k].pick)}</option>`).join("");
+  document.getElementById("pgDesc").textContent=Pp.blurb;
+  let wo="";
+  for(let i=1;i<=Pp.weeks;i++) wo+=`<option value="${i}" ${i===PGF.week?"selected":""}>${weekLabel(Pp,i).replace(/^w/,"W")}</option>`;
+  document.getElementById("pgWeek").innerHTML=wo;
+  document.getElementById("pgFrom").innerHTML=MS.map((m,i)=>
+    `<option value="${m}" ${m===PGF.from?"selected":""}>${i===0&&m===weekMonday(today)?"This week · ":m===addDays(weekMonday(today),7)?"Next week · ":""}${fmtDayY(m)}</option>`).join("");
+
+  /* what would happen */
+  const T=timeline(), nx=T.find(x=>x.from>PGF.from);
+  const same=!!segAt(PGF.from) && progOf(PGF.from)===Pp && weekOf(PGF.from)===PGF.week;
+  const end=addDays(PGF.from,(Pp.weeks-PGF.week)*7+4);
+  const pv=document.getElementById("pgPreview"), go=document.getElementById("pgGo");
+  pv.innerHTML = same
+    ? `That is already what the app has for the week of ${fmtDayY(PGF.from)}.`
+    : `From <b>${fmtDayY(PGF.from)}</b>: <b>${esc(Pp.name)}, ${weekLabel(Pp,PGF.week)}</b>. `+
+      (nx ? `It runs until ${fmtDayY(addDays(nx.from,-1))}, then your switch to ${esc(PROGS[nx.prog].name)} week ${nx.week} still happens.`
+          : `It runs to ${fmtDayY(end)} (${Pp.weeks-PGF.week+1} week${Pp.weeks-PGF.week?"s":""}), then repeats its last week until you choose what is next.`)+
+      ` Days before ${fmtDay(PGF.from)} keep what they have, and everything you logged stays. Your watch follows at the next Garmin sync.`;
+  go.disabled=same; go.style.opacity=same?".5":"";
+  go.textContent=same?"Already set":"Switch to "+Pp.short+" week "+PGF.week;
+
+  /* the timeline so far */
+  document.getElementById("pgList").innerHTML=`<div class="eyebrow" style="margin-bottom:7px">Your timeline</div>`+
+    T.map(x=>{
+      const P=PROGS[x.prog], past=x.from<=today;
+      return `<div class="banner plain" style="font-size:12.5px;margin-top:6px;display:flex;align-items:center;gap:10px">
+        <span style="flex:1">From <b>${fmtDayY(x.from)}</b>: ${esc(P.name)}, week ${x.week}${x.base?" (programme start)":""}${past&&x===segAt(today)?" · <b>now</b>":""}</span>
+        ${x.base?"":`<button class="bigbtn ghost" data-pgdel="${x.from}" style="width:auto;flex:none;font-size:12px;padding:8px 10px;min-height:44px">Remove</button>`}
+      </div>`;
+    }).join("");
+}
+function setSegment(from,prog,week){
+  const T=(S.timeline||[]).filter(x=>x&&x.from!==from);
+  T.push({from,prog,week});
+  S.timeline=T.sort((a,b)=>a.from<b.from?-1:a.from>b.from?1:0);
+  PGF={prog:null,from:null,week:null,picked:false};
+  push("settings"); renderAll();
+  toast("From "+fmtDay(from)+": "+PROGS[prog].name+", week "+week);
+}
+(function(){
+  const sel=document.getElementById("pgSel"), wk=document.getElementById("pgWeek"), fr=document.getElementById("pgFrom");
+  if(!sel) return;
+  /* a week you picked yourself survives a change of start date; a new programme resets it */
+  sel.addEventListener("change",()=>{ PGF.prog=sel.value; PGF.week=null; PGF.picked=false; renderProgCard(); });
+  fr.addEventListener("change",()=>{ PGF.from=fr.value; if(!PGF.picked) PGF.week=null; renderProgCard(); });
+  wk.addEventListener("change",()=>{ PGF.week=+wk.value; PGF.picked=true; renderProgCard(); });
+  document.getElementById("pgGo").addEventListener("click",()=>{
+    if(document.getElementById("pgGo").disabled) return;
+    setSegment(PGF.from,PGF.prog,PGF.week);
+  });
+  document.getElementById("pgList").addEventListener("click",ev=>{
+    const b=ev.target.closest&&ev.target.closest("[data-pgdel]"); if(!b) return;
+    if(!b.dataset.armed){ b.dataset.armed="1"; b.textContent="Tap again"; return; }
+    S.timeline=(S.timeline||[]).filter(x=>x&&x.from!==b.dataset.pgdel);
+    push("settings"); renderAll(); toast("Removed");
+  });
+})();
+/* anything marked data-goprog opens Setup at the programme card */
+document.addEventListener("click",ev=>{
+  if(!ev.target.closest) return;
+  const pv=ev.target.closest("[data-planview]");
+  if(pv){ planView=pv.dataset.planview; if(PROGS[planView]===progOf(iso(new Date()))) planView=null; renderPlan(); return; }
+  const g=ev.target.closest("[data-goprog]"); if(!g) return;
+  if(planView && g.closest("#v-plan")){ PGF={prog:planView,from:null,week:1,picked:true}; }
+  go("set"); renderProgCard();
+  setTimeout(()=>{ const c=document.getElementById("progCard"); if(c) c.scrollIntoView({block:"start",behavior:"smooth"}); },60);
+});
 
 /* Tick exactly what your gym has. Everything the app prescribes is snapped to a
    load you can actually build out of it. */
@@ -4000,14 +4664,19 @@ function round1(n){return Math.round(n*10)/10;}
 
 function renderBrief(){
   const d=new Date(), dow=d.getDay(), w=Math.max(weekOf(iso(d)),1);
+  const PR=ctx(iso(d));
   const plan=effectivePlan(iso(d)), n=nutrition();
-  let t=`WEEK ${Math.min(w,20)} · ${DAYFULL[dow].toUpperCase()}\n`;
+  let t=`${PR.id!=="ii"?PR.name.toUpperCase()+" · ":""}WEEK ${Math.min(w,NW)} · ${DAYFULL[dow].toUpperCase()}\n`;
   movedInfo(plan).forEach(m=>{
     if(m.from) t+=`(${m.kind==="gym"?"GYM":"RUN"} moved here from ${DAYS[parseISO(m.from).getDay()].toUpperCase()})\n`;
     else t+=`(${m.kind==="gym"?"GYM":"RUN"} ${m.gone?"moved to "+DAYS[parseISO(m.gone).getDay()].toUpperCase():"written off"})\n`;
   });
-  if(plan.gym){
-    const g=GYM[plan.gym], pr=liftPrescription(g.key,Math.min(w,20)), wv=WAVE[Math.min(w,20)];
+  if(plan.gym&&PR.kind==="bw"){
+    const g=GYM[plan.gym], it=bwItems(g,w);
+    t+=`AM HOME — ${g.title}, ${WAVE[Math.min(w,NW)].s} sets\n${it.map(a=>a[0]).join(", ")}, then the drop-set finisher\n`;
+  }
+  else if(plan.gym){
+    const g=GYM[plan.gym], pr=liftPrescription(g.key,Math.min(w,NW)), wv=WAVE[Math.min(w,NW)];
     t+= wv.calib
       ? `AM GYM — ${g.title}\nCALIBRATION: ${g.keyName} ${fmtKg(pr.top)} kg, max reps, stop 2 short of failure. Log it in Setup.\n`
       : `AM GYM — ${g.title}\n${g.keyName}: ${fmtKg(pr.top)} kg × ${wv.r} @ RPE ${wv.rpe}, then ${wv.bs}×${wv.br} @ ${fmtKg(pr.back)} kg\n`;
@@ -4170,19 +4839,25 @@ let GSYNC=null;                             /* what plan.json and last-run.json 
 
 /* run week without the clamp at 20, so the export knows when the run plan is over */
 function runWeekRaw(ds){
-  let s=pastShiftAt(ds);
-  const st=injState(); if(st&&st.resume&&ds>=st.resume) s=st.shift;
-  return weekOf(ds)-s;
+  return weekOf(ds)-runShift(ds);
 }
 function garminDay(ds,st){
   const w=weekOf(ds); if(w<1) return null;
-  const wk=Math.min(w,20), plan=effectivePlan(ds), L=LOGS[ds]||{};
+  const PR=ctx(ds);
+  const wk=Math.min(w,NW), plan=effectivePlan(ds), L=LOGS[ds]||{};
   const day={date:ds, week:wk};
-  if(plan.gym && ds<=gymEndDate()){
+  if(plan.gym && ds<=progEndDate(ds) && PR.kind==="bw"){
+    const g=GYM[plan.gym];
+    day.bw={day:plan.gym, title:g.title, block:blockFor(wk).n, sets:WAVE[wk].s,
+      items:bwItems(g,w).map(a=>({name:a[0], pres:a[1], cue:a[2]||"", grp:a[3]||""})),
+      fin:g.fin?{name:g.fin[0], pres:g.fin[1], cue:g.fin[2]}:null,
+      inj:injActive(ds,st), from:plan.gymFrom||null};
+  }
+  else if(plan.gym && ds<=progEndDate(ds)){
     const g=GYM[plan.gym], wv=WAVE[wk], pr=liftPrescription(g.key,wk);
     const injL=injAcc(ds,plan.gym);
     let acc=injL||accFor(g,w);
-    if(!injL){ if(wv.deload) acc=trimAcc(acc,3); else if(w>=17) acc=trimAcc(acc,4); }
+    if(!injL){ if(wv.deload) acc=trimAcc(acc,3); else if(isPeak(w)) acc=trimAcc(acc,4); }
     day.gym={day:plan.gym, title:g.title, keyName:g.keyName, key:g.key, cue:g.cue,
       block:blockFor(wk).n,
       wave:{r:wv.r, rpe:wv.rpe, bs:wv.bs, br:wv.br, bp:wv.bp,
@@ -4190,9 +4865,10 @@ function garminDay(ds,st){
       top:pr.top, back:pr.back, target:pr.target,
       ladder: wv.test?[0.5,0.7,0.8,0.87,0.93].map(x=>roundLoad(pr.target*x)):null,
       plates:{top:platesFor(pr.top,S.bar)||"", back:platesFor(pr.back,S.bar)||""},
-      acc:acc.map(a=>({name:a[0], pres:a[1], cue:a[2]||"", grp:a[3]||""})),
-      setCut: injL?"":(wv.deload?"2":(w>=17?"drop":"")),
+      acc:acc.map(a=>Object.assign({name:a[0], pres:a[1], cue:a[2]||"", grp:a[3]||""},a[4]==="H"?{heavy:true}:{})),
+      setCut: injL?"":(wv.deload?"2":(isPeak(w)?"drop":"")),
       inj: injActive(ds,st), from: plan.gymFrom||null};
+    if(g.primer) day.gym.primer={name:g.primer[0], pres:g.primer[1], cue:g.primer[2]};
   }
   if(plan.run){
     const r=runFor(ds,plan.run);
@@ -4201,19 +4877,20 @@ function garminDay(ds,st){
       day.run={kind:"ladder", slot:plan.run, lvl:r.lvl, of:RTR_MAX, main:r.main, cue:r.cue,
         run:x.run||0, walk:x.walk||0, reps:x.reps||0, cont:x.cont||0, strides:x.strides||0,
         from: plan.runFrom||null};
-    }else if(r && !r.rtr && (injActive(ds,st) || runWeekRaw(ds)<=20 || (st&&st.grad&&ds<st.resume))){
+    }else if(r && !r.rtr && (injActive(ds,st) || runWeekRaw(ds)<=PR.weeks || (st&&st.grad&&ds<st.resume))){
       day.run={kind:"run", slot:plan.run, type:r.type, title:r.title, main:r.main, cue:r.cue||"",
         runWeek:runWeek(ds), cadence:cadenceTarget(w), from: plan.runFrom||null};
     }
   }
   if(rehabDay(ds,st)) day.rehab=true;
   if(L.abs) day.abs=true;
-  return (day.gym||day.run||day.rehab||day.abs)?day:null;
+  return (day.gym||day.bw||day.run||day.rehab||day.abs)?day:null;
 }
 function garminExport(fromDs,days){
   fromDs=fromDs||iso(new Date()); days=days||GARMIN_DAYS;
   const st=injState(), P=paces(currentVdot()), out=[];
   for(let i=0;i<days;i++){ const d=garminDay(addDays(fromDs,i),st); if(d) out.push(d); }
+  ctx(fromDs);
   return {app:DATA_TAG, kind:"garmin-plan", v:1, from:fromDs, days, built:new Date().toISOString(),
     athlete:{maxhr:S.maxhr, hrEasyMax:hr(0.75), bar:S.bar,
       paces:{easy:P.easy, steady:P.steady, thresh:P.thresh, interval:P.interval, rep:P.rep, goal:goalPaceSec()}},
@@ -4335,9 +5012,9 @@ async function pullGarmin(){
    11.  NAV + BOOT
    ============================================================ */
 /* Food tab: today's log vs the standing plan */
-document.querySelectorAll(".segbtn").forEach(b=>b.addEventListener("click",()=>{
+document.querySelectorAll(".segbtn[data-pane]").forEach(b=>b.addEventListener("click",()=>{
   foodPane=b.dataset.pane;
-  document.querySelectorAll(".segbtn").forEach(x=>x.classList.toggle("on",x.dataset.pane===foodPane));
+  document.querySelectorAll(".segbtn[data-pane]").forEach(x=>x.classList.toggle("on",x.dataset.pane===foodPane));
   document.getElementById("foodLogRoot").hidden = foodPane!=="log";
   document.getElementById("foodRoot").hidden    = foodPane!=="plan";
 }));
@@ -4352,8 +5029,9 @@ document.querySelectorAll(".navbtn").forEach(b=>b.addEventListener("click",()=>g
 
 function renderAll(){
   const w=Math.max(weekOf(iso(new Date())),1);
+  const PR=ctx(iso(new Date()));
   document.getElementById("mastMeta").textContent=
-    weekOf(iso(new Date()))===0 ? "starts "+S.start.slice(5) : `WK ${Math.min(w,20)}/20 · ${blockFor(Math.min(w,20)).n.toUpperCase()}`;
+    weekOf(iso(new Date()))===0 ? "starts "+S.start.slice(5) : `${PR.id!=="ii"?PR.short.toUpperCase()+" · ":""}WK ${Math.min(w,NW)}/${NW} · ${blockFor(Math.min(w,NW)).n.toUpperCase()}`;
   renderToday(); renderWeek(); renderPlan(); renderNumbers(); fillSetup();
 }
 
